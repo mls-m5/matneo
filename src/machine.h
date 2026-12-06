@@ -45,6 +45,8 @@ public:
         return static_cast<uint16_t>(read8(offset) << 8 | read8(offset + 1));
     }
     virtual void write8(uint32_t offset, uint8_t value) = 0;
+    // Side-effect free read for debuggers.
+    virtual uint8_t peek8(uint32_t) const { return 0xff; }
     virtual void write16(uint32_t offset, uint16_t value) {
         write8(offset, static_cast<uint8_t>(value >> 8));
         write8(offset + 1, static_cast<uint8_t>(value));

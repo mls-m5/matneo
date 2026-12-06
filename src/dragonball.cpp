@@ -300,8 +300,7 @@ bool DragonBall::writeSpecial16(uint16_t offset, uint16_t value) {
         // Write 1 to clear edge-triggered external interrupts.
         const uint32_t clear = offset == ISR ? uint32_t{value} << 16 : value;
         constexpr uint32_t edgeSources = (1u << irqIrq1) | (1u << irqIrq2) | (1u << irqIrq3) | (1u << irqIrq6) |
-                                         (1u << irqInt0) | (1u << irqInt1) | (1u << irqInt2) | (1u << irqInt3) |
-                                         (1u << irqKeyboard);
+                                         (1u << irqInt0) | (1u << irqInt1) | (1u << irqInt2) | (1u << irqInt3);
         _pending &= ~(clear & edgeSources);
         _pending |= _externalLevel;
         return true;
@@ -440,8 +439,18 @@ void DragonBall::updateInterrupts() {
     if (rtcStatus & 0xff00) _pending |= 1u << irqRealTime;
     else _pending &= ~(1u << irqRealTime);
 
+    // Keyboard interrupt: a port D input pin enabled in PDKBEN is low.
+    const uint8_t keyboardEnable = _registers[PDKBEN] & static_cast<uint8_t>(~_registers[PDDIR]);
+    const uint8_t pins = keyboardEnable ? (portInput ? portInput(portD) : 0xff) : 0xff;
+    if (keyboardEnable & static_cast<uint8_t>(~pins)) _pending |= 1u << irqKeyboard;
+    else if (!(_externalLevel & (1u << irqKeyboard))) _pending &= ~(1u << irqKeyboard);
+
     set32(IPR, _pending);
     set32(ISR, _pending & ~get32(IMR));
+}
+
+void DragonBall::inputsChanged() {
+    updateInterrupts();
 }
 
 int DragonBall::interruptLevel() const {
@@ -535,6 +544,7 @@ void DragonBall::tickRtc() {
 }
 
 void DragonBall::tick(int cycles) {
+    const uint16_t status = static_cast<uint16_t>(get16(TSTAT1) ^ (get16(TSTAT2) << 1));
     tickTimer(0, cycles);
     tickTimer(1, cycles);
     const int64_t period = _systemClock / clock32;
@@ -567,7 +577,7 @@ void DragonBall::tick(int cycles) {
         tickRtc();
         changed = true;
     }
-    if (changed || cycles) updateInterrupts();
+    if (changed || status != static_cast<uint16_t>(get16(TSTAT1) ^ (get16(TSTAT2) << 1))) updateInterrupts();
 }
 
 void DragonBall::receiveUart(int uart, uint8_t value) {

@@ -26,6 +26,8 @@ std::optional<KeyPosition> positionForUsage(int usage);
 
 // Name of the Neo key at a matrix position ("A", "Enter", "F1"...), or empty.
 std::string_view keyName(KeyPosition position);
+// Matrix position for a key name as returned by keyName (case-insensitive).
+std::optional<KeyPosition> positionForName(std::string_view name);
 
 } // namespace keymap
 

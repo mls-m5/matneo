@@ -64,4 +64,15 @@ std::string_view keymap::keyName(KeyPosition position) {
     return {};
 }
 
+std::optional<KeyPosition> keymap::positionForName(std::string_view name) {
+    const auto lower = [](char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; };
+    for (const auto &entry : entries) {
+        if (entry.name.size() != name.size()) continue;
+        bool same = true;
+        for (size_t i = 0; i < name.size() && same; ++i) same = lower(entry.name[i]) == lower(name[i]);
+        if (same) return KeyPosition{entry.row, entry.column};
+    }
+    return std::nullopt;
+}
+
 } // namespace matneo

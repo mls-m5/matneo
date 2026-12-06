@@ -1,0 +1,125 @@
+#include "emulator_session.h"
+
+#include "keymap.h"
+
+#include <fstream>
+#include <iterator>
+
+namespace matneo {
+
+namespace {
+
+constexpr char stateMagic[8] = {'M', 'A', 'T', 'N', 'E', 'O', '1', '\n'};
+
+} // namespace
+
+class EmulatorSession::FlashPort final : public IDevice {
+public:
+    explicit FlashPort(Flash &flash) : _flash(flash) {}
+    uint8_t read8(uint32_t offset) override { return _flash.read8(offset & 0x3fffff); }
+    uint16_t read16(uint32_t offset) override { return _flash.read16(offset & 0x3fffff); }
+    void write8(uint32_t offset, uint8_t value) override { _flash.write8(offset & 0x3fffff, value); }
+    void write16(uint32_t offset, uint16_t value) override { _flash.write16(offset & 0x3fffff, value); }
+    uint8_t peek8(uint32_t offset) const override { return _flash.data()[offset & 0x3fffff]; }
+
+private:
+    Flash &_flash;
+};
+
+// One ST7565R: A0 (address bit 0) selects command (0) or data (1).
+class EmulatorSession::LcdPort final : public IDevice {
+public:
+    LcdPort(Lcd &lcd, Lcd::Controller controller) : _lcd(lcd), _controller(controller) {}
+    uint8_t read8(uint32_t offset) override {
+        return (offset & 1) ? _lcd.readData(_controller) : _lcd.readStatus(_controller);
+    }
+    void write8(uint32_t offset, uint8_t value) override {
+        if (offset & 1) _lcd.writeData(_controller, value);
+        else _lcd.writeCommand(_controller, value);
+    }
+    uint8_t peek8(uint32_t offset) const override { return (offset & 1) ? 0xff : _lcd.readStatus(_controller); }
+
+private:
+    Lcd &_lcd;
+    Lcd::Controller _controller;
+};
+
+// USB controller placeholder: reads as zero (no chip ID, nothing connected).
+class EmulatorSession::UsbPort final : public IDevice {
+public:
+    uint8_t read8(uint32_t) override { return 0; }
+    uint16_t read16(uint32_t) override { return 0; }
+    void write8(uint32_t, uint8_t) override {}
+    void write16(uint32_t, uint16_t) override {}
+};
+
+EmulatorSession::EmulatorSession()
+    : _flashPort(std::make_unique<FlashPort>(_flash)),
+      _lcdLeft(std::make_unique<LcdPort>(_lcd, Lcd::Left)),
+      _lcdRight(std::make_unique<LcdPort>(_lcd, Lcd::Right)),
+      _usb(std::make_unique<UsbPort>()) {
+    _machine.attach(machine::Device::Flash, _flashPort.get());
+    _machine.attach(machine::Device::LcdLeft, _lcdLeft.get());
+    _machine.attach(machine::Device::LcdRight, _lcdRight.get());
+    _machine.attach(machine::Device::Usb, _usb.get());
+    _machine.onLog = [this](const std::string &line) {
+        if (onLog) onLog(line);
+    };
+    _machine.dragonBall().onUartTransmit = [this](int uart, uint8_t value) {
+        if (uart == 1 && onInfrared) onInfrared(value);
+    };
+}
+
+EmulatorSession::~EmulatorSession() = default;
+
+void EmulatorSession::loadFlash(const std::vector<uint8_t> &image) {
+    _flash.load(0, image);
+    _flash.clearDirty();
+}
+
+bool EmulatorSession::saveState(const std::filesystem::path &path) const {
+    std::ofstream file{path, std::ios::binary};
+    if (!file) return false;
+    auto &machine = const_cast<Machine &>(_machine);
+    file.write(stateMagic, sizeof stateMagic);
+    file.write(reinterpret_cast<const char *>(machine.ram().data()), static_cast<std::streamsize>(machine.ram().size()));
+    const auto flash = _flash.data();
+    file.write(reinterpret_cast<const char *>(flash.data()), static_cast<std::streamsize>(flash.size()));
+    return static_cast<bool>(file);
+}
+
+bool EmulatorSession::loadState(const std::filesystem::path &path) {
+    std::ifstream file{path, std::ios::binary};
+    if (!file) return false;
+    std::vector<char> data{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+    const size_t ramSize = _machine.ram().size();
+    const size_t flashSize = _flash.data().size();
+    if (data.size() != sizeof stateMagic + ramSize + flashSize ||
+        !std::equal(stateMagic, stateMagic + sizeof stateMagic, data.begin())) {
+        return false;
+    }
+    std::copy_n(data.begin() + sizeof stateMagic, ramSize, _machine.ram().begin());
+    const auto *flash = reinterpret_cast<const uint8_t *>(data.data() + sizeof stateMagic + ramSize);
+    _flash.load(0, {flash, flashSize});
+    _flash.clearDirty();
+    return true;
+}
+
+void EmulatorSession::reset() {
+    _flash.reset();
+    _lcd.reset();
+    _machine.reset();
+}
+
+void EmulatorSession::run(double seconds) {
+    _machine.run(static_cast<int64_t>(seconds * _machine.dragonBall().systemClock()));
+}
+
+bool EmulatorSession::setKey(int usage, bool down) {
+    const auto position = keymap::positionForUsage(usage);
+    if (!position) return false;
+    _machine.setKey(position->row, position->column, down);
+    return true;
+}
+
+} // namespace matneo

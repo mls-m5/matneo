@@ -162,6 +162,9 @@ public:
     // Advance the timers, RTC and PLL status by `cycles` system clocks.
     void tick(int cycles);
 
+    // Port input levels changed (a key went up or down).
+    void inputsChanged();
+
     // External interrupt inputs (IRQ1-6, INT0-3) by interrupt bit.
     void setInterruptInput(int bit, bool active);
 
