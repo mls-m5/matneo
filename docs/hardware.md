@@ -152,6 +152,7 @@ All reported by neo-re and asneo-emu unless marked.
 | Address | Use |
 |---|---|
 | `0x00000400` | "I am not corrupted!" marker. If it is missing, the OS shows "An unexpected data change occurred… lithium backup battery?" (Y/N). Answering Y + Enter formats the RAM file system. Fresh emulator RAM therefore always gets this question once. |
+| `0x00000414` | `0xBDDF` here at boot (checked at `0x0041707A`) makes the OS clear `0x35F4/6/8` and register all applets again; the applets' files are re-created empty (verified in matneo). |
 | `0x00000490` | RAM copy of the flash CFI/program routine |
 | `0x00000E0A..0x00000E89` | 32 × `AppletHeader_t*` (slot 0 = System) |
 | `0x00000E8A` / `0x00000E8E` | applet flash area start / end |
