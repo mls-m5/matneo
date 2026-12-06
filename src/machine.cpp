@@ -236,6 +236,7 @@ uint32_t Machine::peek32(uint32_t address) const {
 // ---------------------------------------------------------------- running
 
 int Machine::step() {
+    if (onInstruction) [[unlikely]] onInstruction();
     int cycles = _cpu.step();
     if (_cpu.runState() == CpuRunState::Stopped) {
         // Nothing happens until an interrupt: skip to the next CLK32 edge.
@@ -249,7 +250,10 @@ int Machine::step() {
 
 void Machine::run(int64_t cycles) {
     const uint64_t end = _cycles + static_cast<uint64_t>(cycles);
-    while (_cycles < end) step();
+    while (_cycles < end) {
+        step();
+        if (_breakRequested) [[unlikely]] break;
+    }
 }
 
 // --------------------------------------------------------------- keyboard
