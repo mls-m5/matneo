@@ -299,6 +299,18 @@ if(NOT EMSCRIPTEN)
         set_tests_properties(applet_editor_reboot PROPERTIES FIXTURES_REQUIRED editor_files)
         set_tests_properties(applet_editor applet_editor_reopen applet_editor_files applet_editor_reboot
             PROPERTIES SKIP_RETURN_CODE 77)
+        # Applet install over USB into a running Neo with a saved file (the OS
+        # programs its own flash); matneo Edit then shows in the Applets menu.
+        add_test(NAME usb_install_applet COMMAND matneo-check --seconds 38 --press 2:Y --press 3:Enter
+            --type "12:keep me" --usb-enumerate 16 --usb-install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp
+            --usb-unplug --usb-expect-applet FF71 --usb-expect-file "keep me"
+            --press 30:Applets --press 31:Down --press 32:Down --press 33:Down --press 34:Down --press 35:Down
+            --press 36:Down --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/usb-install-menu.png")
+        set_tests_properties(usb_install_applet PROPERTIES SKIP_RETURN_CODE 77)
+        add_test(NAME usb_remove_applet COMMAND matneo-check --seconds 17 --press 2:Y --press 3:Enter
+            --type "12:keep me" --usb-enumerate 16 --usb-install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp
+            --usb-remove 0xFF71 --usb-expect-no-applet FF71 --usb-expect-file "keep me")
+        set_tests_properties(usb_remove_applet PROPERTIES SKIP_RETURN_CODE 77)
         # IR Terminal (docs/ir-terminal.md) on two Neos facing each other
         # (--ir-peer); both open it from the applet menu.
         set(open_irterm --ir-peer --applet "${CMAKE_CURRENT_BINARY_DIR}/irterm.os3kapp"

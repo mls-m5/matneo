@@ -22,7 +22,7 @@ namespace matneo {
 
 class Isp1763 {
 public:
-    static constexpr uint32_t kChipId = 0x00176320;
+    static constexpr uint32_t chipId = 0x00176320;
 
     // Peripheral (DC) registers.
     enum Register : uint16_t {

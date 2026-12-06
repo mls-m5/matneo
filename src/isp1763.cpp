@@ -104,9 +104,9 @@ uint16_t Isp1763::peek16(uint32_t offset) const {
     case DcInterrupt + 2:
         return static_cast<uint16_t>(_dcInterrupt >> 16);
     case DcChipId:
-        return static_cast<uint16_t>(kChipId);
+        return static_cast<uint16_t>(chipId);
     case DcChipId + 2:
-        return static_cast<uint16_t>(kChipId >> 16);
+        return static_cast<uint16_t>(chipId >> 16);
     case HcInterrupt:
         return _hcInterrupt;
     case OtgControlSet:

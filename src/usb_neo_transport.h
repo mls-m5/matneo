@@ -16,6 +16,9 @@ namespace usb {
 constexpr uint16_t neoVendor = 0x081e;
 constexpr uint16_t neoKeyboardProduct = 0xbd04;
 constexpr uint16_t neoDirectProduct = 0xbd01;
+// Emulated seconds between enumeration and the switch to direct mode (see
+// switchToDirectMode).
+constexpr double keyboardSettleSeconds = 4.0;
 
 // Five HID SET_REPORT requests (output report, one byte each: E0..E4) make
 // the Neo leave keyboard mode; it disconnects and comes back in direct mode,

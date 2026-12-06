@@ -136,8 +136,10 @@ void Flash::command(uint32_t offset, uint16_t value, uint16_t laneMask) {
     case Mode::EraseCommand:
         if (atUnlock1 && data == 0x10) {
             erase(0, size);
+            if (onOperation) onOperation(Operation::ChipErase, 0, size);
         } else if (data == 0x30) {
             erase(blockStart(offset), blockSize(offset));
+            if (onOperation) onOperation(Operation::BlockErase, blockStart(offset), blockSize(offset));
         }
         _mode = Mode::ReadArray;
         break;
@@ -163,6 +165,7 @@ void Flash::command(uint32_t offset, uint16_t value, uint16_t laneMask) {
 }
 
 void Flash::program(uint32_t offset, uint16_t value, uint16_t laneMask) {
+    if (onOperation) onOperation(Operation::Program, offset, laneMask == 0xffff ? 2 : 1);
     // Programming can only clear bits. Bits outside the written lane stay as they are.
     const uint16_t old = arrayWord(offset);
     const uint16_t result = old & static_cast<uint16_t>(value | ~laneMask);

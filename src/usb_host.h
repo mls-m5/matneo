@@ -71,6 +71,10 @@ public:
     // Bulk OUT in packets of `maxPacket`; false on timeout or STALL.
     bool bulkOut(int endpoint, const std::vector<uint8_t> &data, uint16_t maxPacket, double timeout);
 
+    // Lets the emulated Neo run for `seconds` with the bus idle (start-of-frame
+    // packets only), as a host does between transfers.
+    void idle(double seconds) { wait(seconds); }
+
     // Emulated time spent waiting between retries (a USB frame is 1 ms).
     static constexpr double retryInterval = 0.0002;
 

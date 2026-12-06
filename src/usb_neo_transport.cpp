@@ -7,6 +7,12 @@ namespace matneo {
 namespace usb {
 
 std::optional<UsbDeviceInfo> switchToDirectMode(UsbHost &host) {
+    // After enumeration the OS stays about 3 seconds in a start-up phase of its
+    // USB keyboard loop ($41D34E) and then begins the keyboard session. A direct
+    // session opened inside that window is cut off when it ends (the OS sends
+    // the keyboard "plug" message and drops direct mode), so wait it out, as a
+    // user starting NEO Manager after plugging in always does.
+    host.idle(keyboardSettleSeconds);
     // SET_REPORT: class request to the interface, report type 2 (output), ID 0.
     for (uint8_t value = 0xe0; value <= 0xe4; ++value) {
         if (!host.control(0x21, 0x09, 0x0200, 1, 0, {value})) return std::nullopt;
@@ -63,9 +69,11 @@ UsbNeoTransport::UsbNeoTransport(UsbHost &host, const UsbDeviceInfo &device) : _
 
 void UsbNeoTransport::send(std::span<const uint8_t> data) {
     if (_out < 0) throw NeoProtocolError{"no bulk OUT endpoint"};
-    // Like neotools: the data goes out in transfers of at most 8 bytes.
-    for (size_t offset = 0; offset < data.size(); offset += 8) {
-        const size_t count = std::min<size_t>(8, data.size() - offset);
+    // Command blocks are single 8-byte packets; larger data goes out as one bulk
+    // transfer in max-size packets, as NEO Manager writes a 1 KiB block.
+    const size_t packet = data.size() <= 8 ? 8 : _outPacket;
+    for (size_t offset = 0; offset < data.size(); offset += packet) {
+        const size_t count = std::min<size_t>(packet, data.size() - offset);
         const std::vector<uint8_t> chunk(data.begin() + static_cast<long>(offset),
                                          data.begin() + static_cast<long>(offset + count));
         if (!_host.bulkOut(_out, chunk, _outPacket, 2.0)) throw NeoProtocolError{"bulk OUT timed out"};

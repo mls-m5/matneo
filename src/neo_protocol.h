@@ -84,12 +84,18 @@ public:
     std::vector<neo::FileAttributes> listFiles(uint16_t applet);
     std::vector<uint8_t> readFile(uint16_t applet, const neo::FileAttributes &file, bool raw = false);
     void writeFile(uint16_t applet, int index, std::span<const uint8_t> data, bool raw = false);
+    // Installs a SmartApplet image (.os3kapp) as NEO Manager does; the OS
+    // erases and programs the flash itself (docs/usb.md). Throws on any error.
+    void installApplet(std::span<const uint8_t> image);
+    // Command 0x05: removes an applet. The argument is the OS's internal applet
+    // slot, not the applet ID (see docs/usb.md); experimental.
+    void removeApplet(uint16_t slot);
     // Back to keyboard mode.
     void restart();
 
 private:
-    neo::Block exchange(const neo::Block &request);
-    neo::Block expect(const neo::Block &request, uint8_t response);
+    neo::Block exchange(const neo::Block &request, int timeoutMs = 2000);
+    neo::Block expect(const neo::Block &request, uint8_t response, int timeoutMs = 2000);
     std::vector<uint8_t> receiveExactly(size_t length, int timeoutMs);
     std::vector<uint8_t> readBlocks(size_t size);
     void writeBlocks(std::span<const uint8_t> data);

@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -33,6 +34,11 @@ public:
         BypassProgram, // got A0 in bypass mode
         BypassReset,   // got 90 in bypass mode, waiting for 00
     };
+
+    // Called for every program (offset, 2 or 1 bytes) and erase (start, size)
+    // when set; for logging what firmware does with the flash.
+    enum class Operation { Program, BlockErase, ChipErase };
+    std::function<void(Operation, uint32_t offset, uint32_t size)> onOperation;
 
     Flash();
 
