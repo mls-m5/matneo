@@ -310,6 +310,11 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
     The HC init writes HcFmInterval (`0x8D` ← `0x27782EDF`) and HcControl (`0x81`), as in
     the ISP1161A datasheet. Before that it pulses PG3 (`PGDATA` bit 3) low, probably the
     chip's reset. During a normal boot without a cable the emulator sees no USB access.
+  - Which chip the OS drives is decided at boot by `0x0041F75E` from the **Small ROM
+    version** bytes at `0x00400414/5` (`01 05` in our image): version × 10 + minor ≥ 14
+    stores 1 in RAM `0x041A` (the newer controller, ISP1763A path), otherwise 2 and the
+    ISP1161A init above runs. With the Small ROM 1.05 from NEO Manager 3.9 the OS therefore
+    takes the ISP1763A path, so that is the chip to emulate.
 - Two USB personalities, same vendor `0x081E`:
   - **Keyboard mode**, PID `0xBD04`: a HID keyboard. "Send" types the text into the PC as
     key presses. This is the default when plugged in.

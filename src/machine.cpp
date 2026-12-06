@@ -28,9 +28,8 @@ const char *machine::deviceName(Device device) {
 
 Machine::Machine() {
     _dragonBall.portInput = [this](int port) -> uint8_t {
-        if (port == dragonball::portD) return keyboardColumns();
-        if (port == dragonball::portC) return 0x00; // pull-downs
-        return 0xff;
+        if (port == dragonball::portD) return keyboardColumns() & _portInputs[dragonball::portD];
+        return _portInputs[static_cast<size_t>(port)];
     };
     _dragonBall.onUnhandled = [this](uint16_t offset, bool write, uint32_t value, int) {
         char text[96];
@@ -257,6 +256,12 @@ void Machine::run(int64_t cycles) {
 }
 
 // --------------------------------------------------------------- keyboard
+
+void Machine::setPortInput(int port, uint8_t value) {
+    if (port < 0 || port >= dragonball::portCount) return;
+    _portInputs[static_cast<size_t>(port)] = value;
+    _dragonBall.inputsChanged();
+}
 
 void Machine::setKey(int row, int column, bool down) {
     if (row < 0 || row >= keyRows || column < 0 || column >= keyColumns) return;

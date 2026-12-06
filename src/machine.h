@@ -85,6 +85,12 @@ public:
         return requested;
     }
 
+    // Level of a port's input pins that are not driven by anything else
+    // (default: high, port C low through its pull-downs). For experiments and
+    // for wiring like battery sense or the USB cable detection.
+    void setPortInput(int port, uint8_t value);
+    uint8_t portInput(int port) const { return _portInputs[static_cast<size_t>(port)]; }
+
     // Key matrix: row 0-15, column 0-7.
     void setKey(int row, int column, bool down);
     bool keyDown(int row, int column) const;
@@ -127,6 +133,7 @@ private:
     std::vector<uint8_t> _flash = std::vector<uint8_t>(0x400000, 0xff);
     std::array<IDevice *, 7> _devices{};
     std::array<uint8_t, machine::keyRows> _keys{}; // bit per column, 1 = down
+    std::array<uint8_t, dragonball::portCount> _portInputs{0xff, 0xff, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
     mutable std::array<Window, 5> _windows{};
     mutable uint32_t _mapGeneration = ~0u;
     uint64_t _cycles = 0;

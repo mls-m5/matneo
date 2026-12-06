@@ -15,6 +15,7 @@
 // --memory ADDR LEN  hex dump at the end (hex values, may be repeated)
 // --dump-ram FILE    write the 512 KiB RAM to FILE at the end
 // --applet   FILE.os3kapp adds a SmartApplet to the flash image; may be repeated
+// --port     T:PORT:VALUE sets the input level of port PORT (A..M) to VALUE (hex) at T s
 // --press    T:KEY presses KEY (a name from keymap.cpp, e.g. Y, Enter, Space) at
 //            T seconds for 0.1 s; may be repeated. --type T:TEXT types letters,
 //            digits and spaces from T on, 0.25 s per key.
@@ -57,6 +58,12 @@ int main(int argc, char **argv) {
         bool down;
     };
     std::vector<KeyEvent> keyEvents;
+    struct PortEvent {
+        double time;
+        int port;
+        uint8_t value;
+    };
+    std::vector<PortEvent> portEvents;
     std::vector<uint32_t> breakpoints;
     std::vector<std::pair<uint32_t, uint32_t>> memoryDumps;
     std::string ramPath;
@@ -92,6 +99,19 @@ int main(int argc, char **argv) {
         }
         else if (arg == "--expect-screen" && hasValue) expectPath = argv[++i];
         else if (arg == "--applet" && hasValue) appletPaths.push_back(argv[++i]);
+        else if (arg == "--port" && hasValue) {
+            const std::string value = argv[++i];
+            const auto first = value.find(':');
+            const auto second = value.find(':', first + 1);
+            const std::string ports = "ABCDEFGJKM";
+            const auto port = second == std::string::npos ? std::string::npos : ports.find(value[first + 1]);
+            if (first == std::string::npos || port == std::string::npos) {
+                std::fprintf(stderr, "matneo-check: --port needs T:PORT:VALUE\n");
+                return 2;
+            }
+            portEvents.push_back({std::atof(value.substr(0, first).c_str()), static_cast<int>(port),
+                                  static_cast<uint8_t>(std::strtoul(value.substr(second + 1).c_str(), nullptr, 16))});
+        }
         else if ((arg == "--press" || arg == "--type") && hasValue) {
             const std::string value = argv[++i];
             const auto colon = value.find(':');
@@ -175,6 +195,12 @@ int main(int argc, char **argv) {
             break;
         }
         ++pcBlocks[pc & ~0xffu];
+        for (auto &event : portEvents) {
+            if (event.time >= 0 && now >= event.time) {
+                machine.setPortInput(event.port, event.value);
+                event.time = -1;
+            }
+        }
         for (auto &event : keyEvents) {
             if (event.time >= 0 && now >= event.time) {
                 machine.setKey(event.position.row, event.position.column, event.down);
