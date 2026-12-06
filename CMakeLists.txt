@@ -102,3 +102,19 @@ if(NOT EMSCRIPTEN)
         set_tests_properties(cpu_singlestep PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
+
+# SmartApplets built with the m68k gcc (docs/applet-sdk.md).
+if(NOT EMSCRIPTEN)
+    include(sdk/neo-applet.cmake)
+    matneo_add_applet(hello examples/hello/hello.c)
+    if(MATNEO_APPLET_SDK AND BUILD_TESTING)
+        # Boots with hello.os3kapp in the flash, opens it from the applet menu
+        # (sixth entry) and types three letters (skipped without the dumps).
+        add_test(NAME applet_hello COMMAND matneo-check --seconds 19 --press 2:Y --press 3:Enter
+            --press 13:Applets --press 14:Down --press 14.4:Down --press 14.8:Down --press 15.2:Down
+            --press 15.6:Down --press 16.4:Enter --type 17.5:abc
+            --applet "${CMAKE_CURRENT_BINARY_DIR}/hello.os3kapp"
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/applet-hello.png")
+        set_tests_properties(applet_hello PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+endif()

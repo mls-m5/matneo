@@ -1,0 +1,33 @@
+/* OS service stubs, see sdk/include/neo/syscalls.h. Each service has its own
+ * section so --gc-sections drops the unused ones. */
+.macro neo_syscall number, name
+    .section .text.\name,"ax"
+    .balign 2
+    .globl \name
+    .type \name,@function
+\name:
+    .word 0xA000 + 4 * \number
+    .size \name, 2
+.endm
+
+    neo_syscall 0, ClearScreen
+    neo_syscall 1, SetCursor
+    neo_syscall 2, GetCursorPos
+    neo_syscall 3, PutStringCentered
+    neo_syscall 4, PutChar
+    neo_syscall 5, PutStringRaw
+    neo_syscall 6, SetCursorMode
+    neo_syscall 8, ClearRowCols
+    neo_syscall 9, ClearRows
+    neo_syscall 10, SaveScreen
+    neo_syscall 11, RestoreScreen
+    neo_syscall 12, PutString
+    neo_syscall 34, _neo_WaitForKey
+    neo_syscall 37, _neo_GetKey
+    neo_syscall 38, DrainKeyBuffer
+    neo_syscall 39, _neo_IsKeyReady
+    neo_syscall 53, SleepCentiseconds
+    neo_syscall 56, GetUptimeCentiseconds
+    neo_syscall 57, GetUptimeMilliseconds
+
+    .section .note.GNU-stack,"",@progbits

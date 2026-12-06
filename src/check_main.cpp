@@ -14,6 +14,7 @@
 // --messages log every call of an applet message handler (message, param, status*)
 // --memory ADDR LEN  hex dump at the end (hex values, may be repeated)
 // --dump-ram FILE    write the 512 KiB RAM to FILE at the end
+// --applet   FILE.os3kapp adds a SmartApplet to the flash image; may be repeated
 // --press    T:KEY presses KEY (a name from keymap.cpp, e.g. Y, Enter, Space) at
 //            T seconds for 0.1 s; may be repeated. --type T:TEXT types letters,
 //            digits and spaces from T on, 0.25 s per key.
@@ -49,6 +50,7 @@ int main(int argc, char **argv) {
     int logLimit = 100;
     std::string screenPath;
     std::string expectPath;
+    std::vector<std::string> appletPaths;
     struct KeyEvent {
         double time;
         KeyPosition position;
@@ -89,6 +91,7 @@ int main(int argc, char **argv) {
             memoryDumps.emplace_back(address, parseHex(argv[++i]));
         }
         else if (arg == "--expect-screen" && hasValue) expectPath = argv[++i];
+        else if (arg == "--applet" && hasValue) appletPaths.push_back(argv[++i]);
         else if ((arg == "--press" || arg == "--type") && hasValue) {
             const std::string value = argv[++i];
             const auto colon = value.find(':');
@@ -119,7 +122,16 @@ int main(int argc, char **argv) {
     EmulatorSession session;
     Machine &machine = session.machine();
     try {
-        const auto image = FlashImage::fromBackup(dumpDir);
+        auto image = FlashImage::fromBackup(dumpDir);
+        for (const auto &path : appletPaths) {
+            try {
+                image.addApplet(firmware::readFile(path));
+            }
+            catch (const std::exception &error) {
+                std::fprintf(stderr, "matneo-check: %s: %s\n", path.c_str(), error.what());
+                return 1;
+            }
+        }
         for (const auto &applet : image.applets()) {
             std::printf("applet $%06X %-24s id $%04X %d.%d\n", applet.address, applet.name.c_str(), applet.appletId,
                         applet.versionMajor, applet.versionMinor);
