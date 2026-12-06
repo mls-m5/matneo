@@ -32,9 +32,9 @@ struct TextFile {
 // keyboard mode and switch to direct mode. nullopt when any step fails.
 std::optional<UsbDeviceInfo> openDirectMode(UsbHost &host, double connectTimeout = 5);
 
-// Every file of `applet` as UTF-8 text. Each read is its own protocol dialogue
-// (reset, switch to the System applet), as the Neo expects. An applet that is
-// not installed gives an empty list.
+// Every file of `applet` as UTF-8 text, in one protocol dialogue (reset,
+// switch to the System applet, then the queries). An applet that is not
+// installed gives an empty list.
 std::vector<TextFile> readTextFiles(NeoProtocol &neo, uint16_t applet);
 // Replaces file `index` of `applet` with UTF-8 `text` (converted to the Neo's
 // character set; new lines become 0x0D).

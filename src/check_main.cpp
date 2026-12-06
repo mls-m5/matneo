@@ -137,6 +137,17 @@ int main(int argc, char **argv) {
     std::string usbTyped;      // text decoded from the HID reports
     std::string usbExportDir;  // --usb-export DIR: write the files read in direct mode as .txt
     bool usbUnplug = false;    // --usb-unplug: pull the cable after the USB action
+    std::vector<std::string> usbInstalls; // --usb-install FILE.os3kapp
+    std::vector<int> usbRemoves;          // --usb-remove ID (command 0x05: the applet ID)
+    std::vector<std::pair<int, bool>> usbExpectApplets; // --usb-expect-applet ID / --usb-expect-no-applet ID
+    std::vector<int> usbAppletIds;        // applet IDs listed after an install or remove
+    bool flashLog = false;                // --usb-install FILE.os3kapp  install a SmartApplet in direct mode (repeatable);
+//            --usb-remove ID removes one by applet ID (hex with 0x); then the applet list
+//            is printed; --usb-expect-applet ID / --usb-expect-no-applet ID check it (hex)
+// --flash-log    print the erase and program ranges the firmware applies to the flash
+// --watch ADDR  log every change of the RAM byte at ADDR (hex) with the time and pc
+// --ir-peer  run a second Neo: print the firmware's erase/program ranges
+    std::vector<uint32_t> watches;        // --watch ADDR: log changes of a RAM byte
     std::vector<std::pair<int, std::string>> usbImports; // --usb-import N=FILE
     std::string usbExpectFile; // --usb-expect-file TEXT: a file read over USB must contain TEXT
     bool usbExpectFound = false;
@@ -214,6 +225,18 @@ int main(int argc, char **argv) {
         else if (arg == "--usb-direct") usbDirect = true;
         else if (arg == "--usb-keyboard" && hasValue) usbKeyboardFor = std::atof(argv[++i]);
         else if (arg == "--usb-unplug") usbUnplug = true;
+        else if (arg == "--usb-install" && hasValue) {
+            usbInstalls.push_back(argv[++i]);
+            usbDirect = true;
+        }
+        else if (arg == "--usb-remove" && hasValue) {
+            usbRemoves.push_back(static_cast<int>(std::strtol(argv[++i], nullptr, 0)));
+            usbDirect = true;
+        }
+        else if (arg == "--flash-log") flashLog = true;
+        else if ((arg == "--usb-expect-applet" || arg == "--usb-expect-no-applet") && hasValue)
+            usbExpectApplets.emplace_back(static_cast<int>(std::strtol(argv[++i], nullptr, 16)), arg == "--usb-expect-applet");
+        else if (arg == "--watch" && hasValue) watches.push_back(parseHex(argv[++i]));
         else if (arg == "--usb-export" && hasValue) {
             usbExportDir = argv[++i];
             usbDirect = true;
@@ -313,6 +336,14 @@ int main(int argc, char **argv) {
     }
     session.reset();
 
+    // Flash programming by the firmware, merged into ranges (docs/usb.md).
+    struct FlashRun {
+        Flash::Operation operation;
+        uint32_t start;
+        uint32_t end;
+        double time;
+    };
+    std::vector<FlashRun> flashRuns;
     int usbLogged = 0;
     if (usbLogLimit > 0) {
         session.usbChip().onAccess = [&](const std::string &line) {
@@ -335,10 +366,49 @@ int main(int argc, char **argv) {
     bool stoppedAtBreak = false;
 
     double now = 0; // emulated seconds (the system clock changes during boot)
+    bool usbActive = false; // a USB action runs (its own step loop)
+    std::map<uint32_t, uint64_t> pcBlocks; // 256-byte blocks
     double peerNow = 0;
+    if (flashLog) {
+        session.flash().onOperation = [&](Flash::Operation operation, uint32_t offset, uint32_t size) {
+            if (!flashRuns.empty() && flashRuns.back().operation == operation && operation == Flash::Operation::Program &&
+                flashRuns.back().end == offset) {
+                flashRuns.back().end = offset + size;
+                return;
+            }
+            flashRuns.push_back({operation, offset, offset + size, now});
+        };
+    }
     // One instruction of A (and B up to the same time), with the scripted events.
     // False when the CPU halted.
+    std::vector<uint8_t> watchValues;
+    for (const auto address : watches) watchValues.push_back(machine.peek8(address));
+    int breakLogs = 0; // breakpoints hit during a USB action are logged, not stopped at
     const auto stepAll = [&]() -> bool {
+        ++pcBlocks[machine.cpu().pc() & ~0xffu];
+        for (size_t w = 0; w < watches.size(); ++w) {
+            const uint8_t value = machine.peek8(watches[w]);
+            if (value != watchValues[w]) {
+                std::printf("watch %.4f: $%06X %02X -> %02X (pc $%06X)\n", now, watches[w], watchValues[w], value,
+                            machine.cpu().pc());
+                watchValues[w] = value;
+            }
+        }
+        if (usbActive && tracer.isBreakpoint(machine.cpu().pc()) && machine.cpu().runState() == CpuRunState::Running &&
+            breakLogs++ < 5000) {
+            const auto r = machine.cpu().registers();
+            if (breakLogs <= 3) {
+                std::printf("break-log at $%06X (%.4f s)\n%s\nstack:\n%s", r.pc, now, formatRegisters(r).c_str(),
+                            formatStack(machine, r.a[7], 24).c_str());
+                if (traceLength) std::printf("last instructions:\n%s", tracer.formatTrace().c_str());
+            } else {
+                // Later hits: one line with d0/a0 and the first stack words.
+                std::printf("break-log at $%06X (%.4f s) #%llu d0 %08X a0 %08X sp:", r.pc, now,
+                            static_cast<unsigned long long>(machine.cpu().instructionCount()), r.d[0], r.a[0]);
+                for (uint32_t i = 0; i < 8; ++i) std::printf(" %08X", machine.peek32(r.a[7] + 4 * i));
+                std::printf("\n");
+            }
+        }
         for (auto &event : portEvents) {
             if (event.time >= 0 && now >= event.time) {
                 machine.setPortInput(event.port, event.value);
@@ -384,9 +454,10 @@ int main(int argc, char **argv) {
                         session.updateUsbInterrupt();
                     }};
     usbHost.onLog = [&](const std::string &line) {
-        if (usbVerbose) std::printf("usb host: %s\n", line.c_str());
+        if (usbVerbose) std::printf("usb host %.4f: %s\n", now, line.c_str());
     };
     const auto runUsbAction = [&]() {
+        usbActive = true;
         session.setUsbCable(true);
         if (!usbHost.waitForFreshConnect(5)) {
             std::printf("usb: the Neo did not connect\n");
@@ -428,6 +499,30 @@ int main(int argc, char **argv) {
             UsbNeoTransport transport{usbHost, *direct};
             NeoProtocol neo{transport};
             std::printf("usb: protocol version %04X\n", neo.hello());
+            for (const auto &path : usbInstalls) {
+                const auto image = firmware::readFile(path);
+                neo.reset();
+                neo.switchApplet(neo::appletSystem);
+                neo.installApplet(image);
+                std::printf("usb: installed %s (%zu bytes) at %.3f s\n", path.c_str(), image.size(), now);
+            }
+            for (const int value : usbRemoves) {
+                neo.reset();
+                neo.switchApplet(neo::appletSystem);
+                neo.removeApplet(static_cast<uint16_t>(value));
+                std::printf("usb: removed applet slot %d\n", value);
+            }
+            if (!usbInstalls.empty() || !usbRemoves.empty()) {
+                neo.reset();
+                neo.switchApplet(neo::appletSystem);
+                for (const auto &header : neo.listApplets()) {
+                    const auto info = firmware::parseApplet(header);
+                    if (!info) continue;
+                    usbAppletIds.push_back(info->appletId);
+                    std::printf("usb: applet %04X %s %d.%d\n", info->appletId, info->name.c_str(), info->versionMajor,
+                                info->versionMinor);
+                }
+            }
             for (const auto &[index, path] : usbImports) {
                 const auto bytes = firmware::readFile(path);
                 usb::writeTextFile(neo, neo::appletAlphaWord, index, std::string(bytes.begin(), bytes.end()));
@@ -457,7 +552,6 @@ int main(int argc, char **argv) {
             std::printf("usb: unplugged at %.3f s\n", now);
         }
     };
-    std::map<uint32_t, uint64_t> pcBlocks; // 256-byte blocks
     while (now < seconds) {
         const uint32_t pc = machine.cpu().pc();
         if (tracer.isBreakpoint(pc) && machine.cpu().runState() == CpuRunState::Running) {
@@ -465,7 +559,6 @@ int main(int argc, char **argv) {
             stoppedAtBreak = true;
             break;
         }
-        ++pcBlocks[pc & ~0xffu];
         if (usbActionAt >= 0 && now >= usbActionAt) {
             usbActionAt = -1;
             runUsbAction();
@@ -546,7 +639,19 @@ int main(int argc, char **argv) {
         const auto &ram = target.ram();
         return std::search(ram.begin(), ram.end(), text.begin(), text.end()) != ram.end();
     };
+    for (const auto &run : flashRuns) {
+        const char *what = run.operation == Flash::Operation::Program      ? "program"
+                           : run.operation == Flash::Operation::BlockErase ? "erase block"
+                                                                           : "erase chip";
+        std::printf("flash %.4f: %s $%06X..$%06X (%u bytes)\n", run.time, what, 0x400000 + run.start,
+                    0x400000 + run.end - 1, run.end - run.start);
+    }
     bool ok = true;
+    for (const auto &[id, wanted] : usbExpectApplets) {
+        const bool listed = std::find(usbAppletIds.begin(), usbAppletIds.end(), id) != usbAppletIds.end();
+        std::printf("usb applet %04X %s\n", id, listed ? "is installed" : "is not installed");
+        ok = ok && listed == wanted;
+    }
     if (!usbExpectFile.empty()) {
         std::printf("usb file %s \"%s\"\n", usbExpectFound ? "contains" : "does not contain", usbExpectFile.c_str());
         ok = ok && usbExpectFound;

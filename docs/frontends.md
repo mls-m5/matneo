@@ -72,6 +72,7 @@ build/matneo --fresh              # start from the firmware files again
 | Ctrl+Shift+U | plug the USB cable in or out; in keyboard mode the Neo's **Send** text is saved as `matneo-send-*.txt` |
 | Ctrl+Shift+E | export every AlphaWord and matneo Edit file over USB to `matneo-export-*/` (`--export-dir`) |
 | Ctrl+Shift+I | import the `--import-file N=FILE` files into AlphaWord over USB |
+| Ctrl+Shift+A | install the `--usb-install FILE.os3kapp` applets over USB, as NEO Manager does (they appear in the Applets menu at once) |
 
 - **USB**: details in [usb.md](usb.md#from-the-frontends) and
   [usb-transfer.md](usb-transfer.md).

@@ -136,8 +136,18 @@ Two things learnt about the protocol and fixed or noted:
 - `NeoProtocol::readFile` read up to the *allocated* size (512 bytes). It now reads the length
   from the `0x53` response, as neotools does; the Neo does not answer block reads past the
   end.
-- After a file read, the next command gets no answer until a new `reset`/`switch` dialogue.
-  neotools wraps every operation in one, and so does `matneo-check`.
+- **Wait about 3 s after enumeration before switching to direct mode.**
+  - After the host configures the device, the OS keyboard loop stays in a start-up phase
+    (`$41D34E`). It services USB until about 3 s of uptime have passed, then starts the
+    keyboard session: a USB_PLUG message to the foreground applet.
+  - A direct session opened inside that window is simply dropped when it ends. The Neo stops
+    answering in the middle of a transfer and goes back to "Attached to …, emulating
+    keyboard".
+  - `usb::switchToDirectMode` therefore idles `usb::keyboardSettleSeconds` (4 s) first. A
+    person starting NEO Manager after plugging in never notices this.
+  - Earlier versions of these notes claimed that the Neo answers "one request per dialogue"
+    (after a read or write it ignored the next request). That was this window ending in the
+    middle of a session, not a protocol rule: a whole session works in one dialogue.
 
 ## From the frontends
 
@@ -169,14 +179,64 @@ Things the firmware taught us here:
   - The firmware has not noticed the new cable yet and answers nothing.
   - `UsbHost::waitForFreshConnect` first waits (up to 3 s) for the firmware's soft reset to
     drop the pull-up, then for the new connect.
-- **One request per dialogue.**
-  - After a file write the Neo does not answer a second request in the same dialogue.
-  - `usb::readTextFiles` therefore does `reset` + `switch` before every attribute query and
-    every read, as neotools does.
 - **Send needs a moment.** The keyboard loop reacts to Send about 3 s after plugging in;
   earlier presses are ignored.
 - **å, ä and ö round-trip.** An imported UTF-8 file with them shows correctly in AlphaWord.
   The Neo's upper half is Windows-1252 (`neo_protocol`'s conversion).
+
+## Installing and removing applets
+
+`NeoProtocol::installApplet(image)` follows NEO Manager's `UpdaterAddApplet`, as recorded by
+ioma8/neo-re (`docs/2026-03-31-smartapplets-dataflow.md`):
+
+| Command | Arguments | Reply |
+|---|---|---|
+| `06` begin | arg32 = file size \| (bits 16..23 of memory << 24), trailing = memory & `FFFF`; memory = header `0x08` (RAM) + header `0x80` (file space) | `46` |
+| per 1 KiB block: `02` | length, sum16 | `42`, then the data, then `43` |
+| per 1 KiB block: `0B` | program | `47` |
+| `07` | finalize | `48` |
+
+`NeoProtocol::removeApplet(id)` sends `05` with arg32 = 5 and trailing = the **applet ID**,
+reply `45`. On OS 3.14 this works by ID (neotools does the same); a slot number gives `8A`,
+"invalid applet". neo-re reports `8A` for IDs on their device, so another OS version may
+differ.
+
+Tested against the emulated Neo running the stock OS, so the OS's own flash routines drive
+our `Flash` model:
+- Neo with "keep me" in AlphaWord File 1, then `matneo-check --usb-install editor.os3kapp`.
+- The applet list shows `FF71 matneo Edit 0.1` at once.
+- After unplugging, the Applets menu lists "matneo Edit 0.1", it opens, and File 1 still
+  holds "keep me". No restart is needed: the OS registers the applet itself at finalize.
+
+### What the OS does on the flash
+
+`--flash-log` shows every erase and program operation:
+
+```text
+flash 22.2747: program $566084..$5672CF (4684 bytes)     install of the 4684-byte editor
+flash 22.3620: program $566094..$566095 (2 bytes)         remove: flags high word FF00 -> 0000
+```
+
+- **Install** programs the image word by word, directly after the last applet in the chain
+  (`$566084`, not block aligned). There is no erase: the target must already be erased (FF).
+  This matches neo-re's "Error: ROM not Erased" / reply `81` when it is not.
+  - The `0B` after each 1 KiB block programs that block. `07` finalizes and registers the
+    applet.
+- **Remove** programs one word: the high word of the header's flags at `+0x10` goes from
+  `FF00` to `0000`. The applet's `0xFF` flags marker is the "present" mark. The space is not
+  reclaimed, so removed applets keep their flash until NEO Manager's "clear applet area"
+  (`11`, reply `4F`) erases the whole applet area and the remaining applets are installed
+  again.
+- No block or chip erase happens in either case. A bug here on real hardware would therefore
+  show up as wrong data (program can only clear bits), not as a lost block.
+- Each word is written with the AMD sequence `AA 55 A0` + data, and the OS checks it by
+  reading back (`$412E84`), as for its other flash writes ([flash.md](flash.md)).
+
+Tools:
+- `matneo-usb install FILE.os3kapp --yes` and `matneo-usb remove ID --yes` for a real Neo.
+  These are **not yet tried on a real device**.
+- `matneo-check --usb-install FILE`, `--usb-remove 0xID`, `--usb-expect-applet ID` /
+  `--usb-expect-no-applet ID`, `--flash-log`.
 
 ## matneo-check options
 
@@ -189,6 +249,10 @@ Things the firmware taught us here:
 | `--usb-export DIR` | (implies `--usb-direct`) write the files read as UTF-8 `.txt` into DIR |
 | `--usb-import N=FILE` | (implies `--usb-direct`) write UTF-8 FILE into AlphaWord file N before reading; repeatable |
 | `--usb-unplug` | pull the cable when the USB action is done (the Neo goes back to its applet) |
+| `--usb-install FILE` | (implies `--usb-direct`) install a SmartApplet, then print the applet list |
+| `--usb-remove 0xID` | (implies `--usb-direct`) remove an applet by ID after the installs |
+| `--usb-expect-applet ID`, `--usb-expect-no-applet ID` | exit 1 unless the applet (hex ID) is / is not in that list |
+| `--flash-log` | print the firmware's flash erase/program ranges with their times |
 | `--usb-expect-file TEXT` | exit 1 unless a file read (or the typed text) contains TEXT |
 | `--usb-verbose` | print every SETUP and bulk packet |
 | `--usb-log N` | print up to N controller register accesses with the CPU's pc |
@@ -201,4 +265,6 @@ Things the firmware taught us here:
 | `usb_read_file` (ctest, dumps) | types "usb test" into File 1, plugs in, enumerates, switches to direct mode and reads File 1 with `NeoProtocol` |
 | `usb_keyboard_send` (ctest, dumps) | keyboard mode; Send types "usb test" as HID reports |
 | `usb_import_export` (ctest, dumps) | imports `test/data/usb-import.txt` (with åäö) into file 2, exports all files, unplugs and checks file 2 on the Neo's screen |
+| `usb_install_applet` (ctest, dumps + m68k SDK) | installs `editor.os3kapp` over USB next to "keep me" in File 1; checks the applet list, the file and the Applets menu screen |
+| `usb_remove_applet` (ctest, dumps + m68k SDK) | installs, then removes `FF71` by ID; the applet is gone and File 1 is intact |
 | `desktop_usb` (ctest, dumps) | the SDL program headless: Ctrl+Shift+U with Send, then I and E; checks the Send file and the exported file 3 (`cmake/check_desktop_usb.cmake`) |

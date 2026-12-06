@@ -76,6 +76,7 @@ struct Options {
     bool registerApplets = false; // make the OS register newly installed applets (clears files)
     std::vector<std::pair<int, std::string>> imports; // --import-file N=FILE, sent with Ctrl+Shift+I
     std::string exportDir = ".";                      // --export-dir: where Ctrl+Shift+E writes
+    std::vector<std::string> usbInstalls;             // --usb-install FILE, sent with Ctrl+Shift+A
     // Test script (with --frames): Neo keys and host commands at emulated times.
     struct Event {
         double time;
@@ -108,6 +109,8 @@ void usage() {
   --import-file N=FILE  a UTF-8 text file for AlphaWord file N (1-8), sent over
                   USB with Ctrl+Shift+I; may be repeated
   --export-dir DIR  where Ctrl+Shift+E puts its matneo-export-* folder (default .)
+  --usb-install FILE.os3kapp  a SmartApplet to install over USB with Ctrl+Shift+A, as
+                  NEO Manager does (the Neo's OS programs its flash); may be repeated
   --press T:KEY, --type T:TEXT, --host T:LETTER  (tests, with --frames) press a Neo
                   key, type letters/digits/spaces (0.25 s each) or run the host
                   command Ctrl+Shift+LETTER at T emulated seconds
@@ -119,6 +122,7 @@ Host keys (never sent to the Neo):
                 text is saved as matneo-send-*.txt)
   Ctrl+Shift+E  export all AlphaWord (and matneo Edit) files over USB as .txt
   Ctrl+Shift+I  import the --import-file files over USB
+  Ctrl+Shift+A  install the --usb-install applets over USB
 )",
                stderr);
 }
@@ -173,6 +177,8 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             options.imports.emplace_back(index, value.substr(equals + 1));
         } else if (arg == "--export-dir" && hasValue) {
             options.exportDir = argv[++i];
+        } else if (arg == "--usb-install" && hasValue) {
+            options.usbInstalls.push_back(argv[++i]);
         } else if ((arg == "--press" || arg == "--type" || arg == "--host") && hasValue) {
             const std::string value = argv[++i];
             const auto colon = value.find(':');
@@ -342,6 +348,7 @@ private:
                 hostCommand(event.host == 'U'   ? SDL_SCANCODE_U
                             : event.host == 'E' ? SDL_SCANCODE_E
                             : event.host == 'I' ? SDL_SCANCODE_I
+                            : event.host == 'A' ? SDL_SCANCODE_A
                             : event.host == 'S' ? SDL_SCANCODE_S
                             : event.host == 'R' ? SDL_SCANCODE_R
                                                 : SDL_SCANCODE_UNKNOWN);
@@ -504,6 +511,22 @@ private:
         });
     }
 
+    void installAppletsOverUsb() {
+        if (_options.usbInstalls.empty()) {
+            std::fprintf(stderr, "matneo: nothing to install; start matneo with --usb-install FILE.os3kapp\n");
+            return;
+        }
+        directModeSession("install", [this](NeoProtocol &neo) {
+            for (const auto &path : _options.usbInstalls) {
+                const auto image = firmware::readFile(path);
+                neo.reset();
+                neo.switchApplet(neo::appletSystem);
+                neo.installApplet(image);
+                std::fprintf(stderr, "matneo: installed %s over USB; it is in the Applets menu now\n", path.c_str());
+            }
+        });
+    }
+
     void importFiles() {
         if (_options.imports.empty()) {
             std::fprintf(stderr, "matneo: nothing to import; start matneo with --import-file N=FILE\n");
@@ -643,11 +666,12 @@ private:
 
     static bool isHostKey(SDL_Scancode code) {
         return code == SDL_SCANCODE_R || code == SDL_SCANCODE_S || code == SDL_SCANCODE_F || code == SDL_SCANCODE_Q ||
-               code == SDL_SCANCODE_U || code == SDL_SCANCODE_E || code == SDL_SCANCODE_I;
+               code == SDL_SCANCODE_U || code == SDL_SCANCODE_E || code == SDL_SCANCODE_I || code == SDL_SCANCODE_A;
     }
 
     void hostCommand(SDL_Scancode code) {
-        const bool usbCommand = code == SDL_SCANCODE_U || code == SDL_SCANCODE_E || code == SDL_SCANCODE_I;
+        const bool usbCommand =
+            code == SDL_SCANCODE_U || code == SDL_SCANCODE_E || code == SDL_SCANCODE_I || code == SDL_SCANCODE_A;
         if (usbCommand && _usbBusy) {
             std::fprintf(stderr, "matneo: a USB transfer is running\n");
             return;
@@ -661,6 +685,9 @@ private:
             break;
         case SDL_SCANCODE_I:
             importFiles();
+            break;
+        case SDL_SCANCODE_A:
+            installAppletsOverUsb();
             break;
         case SDL_SCANCODE_R:
             releaseAllKeys();

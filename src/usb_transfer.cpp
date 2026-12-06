@@ -20,11 +20,9 @@ std::optional<UsbDeviceInfo> openDirectMode(UsbHost &host, double connectTimeout
 std::vector<TextFile> readTextFiles(NeoProtocol &neo, uint16_t applet) {
     std::vector<TextFile> result;
     std::vector<neo::FileAttributes> files;
-    // One dialogue per request: after a file write the Neo no longer answers a
-    // second request in the same dialogue.
+    neo.reset();
+    neo.switchApplet(neo::appletSystem);
     for (int index = 1; index < 256; ++index) {
-        neo.reset();
-        neo.switchApplet(neo::appletSystem);
         std::optional<neo::FileAttributes> attributes;
         try {
             attributes = neo.fileAttributes(applet, index);
@@ -35,8 +33,6 @@ std::vector<TextFile> readTextFiles(NeoProtocol &neo, uint16_t applet) {
         files.push_back(*attributes);
     }
     for (const auto &file : files) {
-        neo.reset();
-        neo.switchApplet(neo::appletSystem);
         const auto bytes = neo.readFile(applet, file);
         result.push_back({applet, file.index, file.name, neo::neoTextToUtf8(bytes)});
     }

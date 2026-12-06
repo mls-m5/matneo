@@ -13,6 +13,10 @@ enum Command : uint8_t {
     requestVersion = 0x00,
     requestBlockWrite = 0x02,
     requestListApplets = 0x04,
+    requestRemoveApplet = 0x05,
+    requestWriteApplet = 0x06,
+    requestFinalizeApplet = 0x07,
+    requestProgramAppletBlock = 0x0b,
     requestRestart = 0x08,
     requestBlockRead = 0x10,
     requestReadFile = 0x12,
@@ -25,6 +29,10 @@ enum Command : uint8_t {
     responseBlockWrite = 0x42,
     responseBlockWriteDone = 0x43,
     responseListApplets = 0x44,
+    responseRemoveApplet = 0x45,
+    responseWriteApplet = 0x46,
+    responseProgramAppletBlock = 0x47,
+    responseFinalizeApplet = 0x48,
     responseBlockRead = 0x4d,
     responseBlockReadEmpty = 0x4e,
     responseWriteFile = 0x50,
@@ -186,17 +194,17 @@ std::vector<uint8_t> NeoProtocol::receiveExactly(size_t length, int timeoutMs) {
     return data;
 }
 
-Block NeoProtocol::exchange(const Block &request) {
+Block NeoProtocol::exchange(const Block &request, int timeoutMs) {
     _transport.send(request.bytes);
-    const auto reply = receiveExactly(8, 2000);
+    const auto reply = receiveExactly(8, timeoutMs);
     Block response;
     std::copy(reply.begin(), reply.end(), response.bytes.begin());
     if (!response.checksumValid()) throw NeoProtocolError{"bad response checksum"};
     return response;
 }
 
-Block NeoProtocol::expect(const Block &request, uint8_t code) {
-    const Block response = exchange(request);
+Block NeoProtocol::expect(const Block &request, uint8_t code, int timeoutMs) {
+    const Block response = exchange(request, timeoutMs);
     if (response.code() != code) {
         char text[96];
         std::snprintf(text, sizeof text, "command $%02X: expected response $%02X, got $%02X", request.code(), code,
@@ -323,6 +331,47 @@ void NeoProtocol::writeFile(uint16_t applet, int index, std::span<const uint8_t>
            responseWriteFile);
     writeBlocks(data);
     expect(Block::command(requestConfirmWrite), responseConfirmWrite);
+}
+
+namespace neo {
+namespace {
+uint32_t be32(std::span<const uint8_t> data, size_t offset) {
+    return static_cast<uint32_t>(data[offset]) << 24 | static_cast<uint32_t>(data[offset + 1]) << 16 |
+           static_cast<uint32_t>(data[offset + 2]) << 8 | data[offset + 3];
+}
+} // namespace
+} // namespace neo
+
+void NeoProtocol::installApplet(std::span<const uint8_t> image) {
+    // NEO Manager's UpdaterAddApplet, as recorded by ioma8/neo-re
+    // (docs/2026-03-31-smartapplets-dataflow.md): begin with the size and the
+    // RAM the applet needs, then per 1 KiB block a block write followed by a
+    // "program" command, then finalize. The OS programs the flash itself.
+    if (image.size() < 0x94 || neo::be32(image, 0) != 0xc0ffeead || neo::be32(image, 4) != image.size()) {
+        throw NeoProtocolError{"not a SmartApplet image (header or size wrong)"};
+    }
+    if (neo::be32(image, image.size() - 4) != 0xcafefeed) throw NeoProtocolError{"SmartApplet image without footer"};
+    const uint32_t memory = neo::be32(image, 0x08) + neo::be32(image, 0x80); // RAM + file space
+    expect(Block::command(requestWriteApplet)
+               .argument(1, 4, static_cast<uint32_t>(image.size()) | ((memory & 0xffff0000u) << 8))
+               .argument(5, 2, memory & 0xffff),
+           responseWriteApplet, 10000);
+    for (size_t offset = 0; offset < image.size(); offset += 0x400) {
+        const auto block = image.subspan(offset, std::min<size_t>(0x400, image.size() - offset));
+        expect(Block::command(requestBlockWrite)
+                   .argument(1, 4, static_cast<uint32_t>(block.size()))
+                   .argument(5, 2, dataChecksum(block)),
+               responseBlockWrite);
+        _transport.send(block);
+        const auto done = receiveExactly(8, 5000);
+        if (done[0] != responseBlockWriteDone) throw NeoProtocolError{"applet block not confirmed"};
+        expect(Block::command(requestProgramAppletBlock), responseProgramAppletBlock, 10000);
+    }
+    expect(Block::command(requestFinalizeApplet), responseFinalizeApplet, 30000);
+}
+
+void NeoProtocol::removeApplet(uint16_t value) {
+    expect(Block::command(requestRemoveApplet).argument(1, 4, 5).argument(5, 2, value), responseRemoveApplet, 30000);
 }
 
 void NeoProtocol::restart() {

@@ -5,6 +5,7 @@
 #include "usb_transfer.h"
 
 #include <array>
+#include <deque>
 #include <vector>
 
 namespace {
@@ -72,6 +73,27 @@ struct FakeFirmware {
         }
     }
 };
+
+// Answers each command block with the next scripted response; records what was sent.
+class ScriptedNeo final : public INeoTransport {
+public:
+    std::vector<std::vector<uint8_t>> sent;
+    std::deque<std::vector<uint8_t>> responses;
+
+    void send(std::span<const uint8_t> data) override { sent.emplace_back(data.begin(), data.end()); }
+    std::vector<uint8_t> receive(size_t, int) override {
+        if (responses.empty()) return {};
+        auto response = responses.front();
+        responses.pop_front();
+        return response;
+    }
+};
+
+std::vector<uint8_t> response(uint8_t code) {
+    auto block = neo::Block::command(code);
+    block.sealChecksum();
+    return {block.bytes.begin(), block.bytes.end()};
+}
 
 } // namespace
 
@@ -222,6 +244,46 @@ TEST_CASE("export file names") {
     EXPECT_EQ(usb::exportFileName(file), "alphaword-2-File 2_x_y.txt");
     file.applet = usb::appletMatneoEdit;
     EXPECT_EQ(usb::exportFileName(file), "matneo-edit-2-File 2_x_y.txt");
+}
+
+TEST_CASE("applet install: begin, per 1 KiB block write and program, finalize (NEO Manager's sequence)") {
+    // A 0x500-byte applet image: header with size, RAM 0x100 + file space 0x20000, footer.
+    std::vector<uint8_t> image(0x500, 0);
+    const auto put32 = [&](size_t at, uint32_t value) {
+        for (int i = 0; i < 4; ++i) image[at + i] = static_cast<uint8_t>(value >> (24 - 8 * i));
+    };
+    put32(0, 0xc0ffeead);
+    put32(4, 0x500);
+    put32(8, 0x100);
+    put32(0x80, 0x20000);
+    put32(0x4fc, 0xcafefeed);
+    ScriptedNeo neo;
+    for (uint8_t code : {0x46, 0x42, 0x43, 0x47, 0x42, 0x43, 0x47, 0x48}) neo.responses.push_back(response(code));
+    NeoProtocol protocol{neo};
+    protocol.installApplet(image);
+    ASSERT_EQ(neo.sent.size(), 8u);
+    // 06: size 0x500 with memory bits 16..23 (0x02) in the top byte, memory low 16 bits 0x0100.
+    EXPECT_EQ(neo.sent[0][0], 0x06);
+    EXPECT_EQ(neo.sent[0][1], 0x02);
+    EXPECT_EQ(neo.sent[0][3], 0x05);
+    EXPECT_EQ(neo.sent[0][5], 0x01);
+    EXPECT_EQ(neo.sent[0][6], 0x00);
+    EXPECT_EQ(neo.sent[1][0], 0x02); // block write 0x400
+    EXPECT_EQ(neo.sent[1][3], 0x04);
+    EXPECT_EQ(neo.sent[2].size(), 0x400u);
+    EXPECT_EQ(neo.sent[3][0], 0x0b); // program
+    EXPECT_EQ(neo.sent[4][0], 0x02); // last block 0x100
+    EXPECT_EQ(neo.sent[5].size(), 0x100u);
+    EXPECT_EQ(neo.sent[6][0], 0x0b);
+    EXPECT_EQ(neo.sent[7][0], 0x07); // finalize
+}
+
+TEST_CASE("applet install refuses images without header or footer") {
+    ScriptedNeo neo;
+    NeoProtocol protocol{neo};
+    std::vector<uint8_t> image(0x200, 0);
+    EXPECT_THROW(protocol.installApplet(image), NeoProtocolError);
+    EXPECT_TRUE(neo.sent.empty());
 }
 
 TEST_SUIT_END

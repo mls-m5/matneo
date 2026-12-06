@@ -8,6 +8,10 @@
 //   matneo-usb get-all DIR          every AlphaWord file as DIR/File N.txt
 //   matneo-usb put N IN.txt --yes   replace file N with a UTF-8 text file
 //   matneo-usb keyboard             switch the Neo back to keyboard mode
+//   matneo-usb install FILE.os3kapp --yes   add a SmartApplet as NEO Manager does
+//                                   (the Neo's OS programs its own flash; see docs/usb.md)
+//   matneo-usb remove SLOT --yes    command 0x05: SLOT is the OS's applet slot, not the
+//                                   applet ID (experimental)
 //
 // --applet ID (hex) selects another applet's files (for example matneo
 // Edit's, FF71) for files/get/get-all/put.
@@ -31,6 +35,7 @@ namespace {
 
 int usage() {
     std::fprintf(stderr, "usage: matneo-usb info | files | get N [OUT] | get-all DIR | put N IN --yes | keyboard\n"
+                         "                  | install FILE.os3kapp --yes | remove SLOT --yes\n"
                          "       [--applet ID]\n");
     return 2;
 }
@@ -115,6 +120,25 @@ int main(int argc, char **argv) {
             const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
             usb::writeTextFile(protocol, applet, std::atoi(args[1].c_str()), text);
             std::fprintf(stderr, "file %s written\n", args[1].c_str());
+        }
+        else if ((command == "install" || command == "remove") && args.size() == 2) {
+            if (!confirmed) {
+                std::fprintf(stderr, "matneo-usb: %s changes the Neo's flash; add --yes to do it\n", command.c_str());
+                return 2;
+            }
+            protocol.hello();
+            protocol.reset();
+            protocol.switchApplet(neo::appletSystem);
+            if (command == "install") {
+                std::ifstream file{args[1], std::ios::binary};
+                const std::vector<uint8_t> image{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+                protocol.installApplet(image);
+                std::fprintf(stderr, "installed %s (%zu bytes)\n", args[1].c_str(), image.size());
+            } else {
+                protocol.removeApplet(static_cast<uint16_t>(std::strtoul(args[1].c_str(), nullptr, 0)));
+                std::fprintf(stderr, "removed applet slot %s\n", args[1].c_str());
+            }
+            protocol.reset();
         }
         else if (command == "keyboard") {
             protocol.hello();

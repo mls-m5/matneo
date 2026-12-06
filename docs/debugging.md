@@ -20,6 +20,11 @@ Addresses and lengths are hex, with an optional `$`.
 | `--memory ADDR LEN` | hex dump with ASCII at the end (repeatable). Reads are side-effect free (`Machine::peek8`). |
 | `--dump-ram FILE` | the 512 KiB RAM as a raw file at the end |
 
+USB debugging: `--usb-verbose`, `--usb-log N`, `--flash-log` and `--watch ADDR` (log every
+change of a RAM byte with time and pc); see [usb.md](usb.md#matneo-check-options).
+Breakpoints hit while a USB action runs are logged (registers, stack, trace for the first
+three; then one line each) instead of stopping.
+
 Two Neos with an IR beam between them (`--ir-peer`, `--peer-press`, `--ir-log`, ...):
 [infrared.md](infrared.md).
 
