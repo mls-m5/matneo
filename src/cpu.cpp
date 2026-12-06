@@ -369,7 +369,7 @@ void Cpu::exception(int vector, uint32_t returnPc) {
     push32(returnPc);
     push16(oldSr);
     _pc = read32(static_cast<uint32_t>(vector) * 4);
-    _cycles += 2 * 4; // two words of new prefetch on the real chip, minus...
+    _cycles += 10; // internal time and the two prefetch words at the handler
 }
 
 void Cpu::addressErrorException(const AddressError &error) {
@@ -603,7 +603,10 @@ void Cpu::executeBitOperation(uint16_t opcode, int bitNumber) {
     const uint8_t bit = static_cast<uint8_t>(1u << (bitNumber & 7));
     uint8_t value = static_cast<uint8_t>(readOperand(operand, Byte));
     setFlag(flagZ, !(value & bit));
-    if (type == 0) return;
+    if (type == 0) {
+        if (operand.kind == Operand::Immediate) _cycles += 2; // BTST Dn,#imm takes 10
+        return;
+    }
     if (type == 1) value ^= bit;
     else if (type == 2) value &= static_cast<uint8_t>(~bit);
     else value |= bit;
@@ -657,7 +660,7 @@ void Cpu::executeGroup0(uint16_t opcode) {
         else current ^= immediate;
         if (sizeBits == 0) setCcr(static_cast<uint8_t>(current));
         else setSr(current);
-        _cycles += 8;
+        _cycles += 12;
         return;
     }
     if (sizeBits == 3 || kind == 7 || !isDataAlterable(mode, reg) || !isAny(mode, reg)) {
@@ -730,12 +733,16 @@ void Cpu::executeMove(uint16_t opcode) {
         if (destMode == 3) _a[destReg] -= static_cast<uint32_t>(size);
         else if (destMode == 4) {
             error.pcOffset = 0;
+            _cycles += 4; // the prefetch before the write
             if (size == Long) {
                 _a[destReg] += 2;
                 error.address += 2;
             }
         }
-        else if (destMode == 7 && destReg == 1 && source.kind == Operand::Memory) error.pcOffset = -4;
+        else if (destMode == 7 && destReg == 1 && source.kind == Operand::Memory) {
+            error.pcOffset = -4;
+            _cycles -= 4; // the second address word is not fetched yet
+        }
         throw error;
     }
     writeOperand(dest, size, value);
@@ -807,6 +814,7 @@ void Cpu::executeGroup4(uint16_t opcode) {
             return;
         }
         _a[(opcode >> 9) & 7] = resolve(mode, reg, Long).value;
+        if (mode == 6 || (mode == 7 && reg == 3)) _cycles += 2; // index modes take 12
         return;
     }
     if ((opcode & 0xf1c0) == 0x4180) { // CHK.W
@@ -820,12 +828,15 @@ void Cpu::executeGroup4(uint16_t opcode) {
         _sr &= ~(flagZ | flagV | flagC);
         setFlag(flagZ, value == 0);
         _cycles += 6;
-        if (value < 0) {
-            _sr |= flagN;
+        // The upper bound is checked first (38 + ea cycles), then the sign
+        // (40 + ea). N follows the sign of Dn either way.
+        if (value > bound) {
+            _cycles -= 2;
+            setFlag(flagN, value < 0);
             exception(vectorChk, _pc);
         }
-        else if (value > bound) {
-            _sr &= ~flagN;
+        else if (value < 0) {
+            _sr |= flagN;
             exception(vectorChk, _pc);
         }
         return;
@@ -922,6 +933,7 @@ void Cpu::executeGroup4(uint16_t opcode) {
             }
             {
                 const uint32_t address = resolve(mode, reg, Long).value;
+                if (mode == 6 || (mode == 7 && reg == 3)) _cycles += 2; // index modes take 20
                 push32(address);
             }
             return;
@@ -987,7 +999,6 @@ void Cpu::executeGroup4(uint16_t opcode) {
         case 0:
         case 1: // TRAP
             exception(vectorTrap0 + (opcode & 15), _pc);
-            _cycles += 4;
             return;
         case 2: { // LINK
             const int16_t displacement = static_cast<int16_t>(fetch16());
@@ -1077,11 +1088,18 @@ void Cpu::executeGroup4(uint16_t opcode) {
             illegal();
             return;
         }
+        const int start = _cycles;
         const uint32_t target = resolve(mode, reg, Long).value;
-        if (target & 1) throw AddressError{target, false, true};
+        // Total times from the 68000 manual (JMP; JSR is 8 more).
+        static constexpr int jmpCycles[] = {8, 10, 14, 10, 12, 10, 14};
+        const int index = mode == 7 ? 3 + reg : mode - 2 - (mode > 2 ? 2 : 0);
+        if (target & 1) {
+            _cycles = start + jmpCycles[index] - 8;
+            throw AddressError{target, false, true};
+        }
         if (sizeBits == 2) push32(_pc);
         _pc = target;
-        _cycles += 4;
+        _cycles = start - 4 + jmpCycles[index] + (sizeBits == 2 ? 8 : 0);
         return;
     }
     illegal();
@@ -1107,7 +1125,10 @@ void Cpu::executeGroup5(uint16_t opcode) {
                 return;
             }
             const uint32_t target = base + static_cast<uint32_t>(static_cast<int32_t>(displacement));
-            if (target & 1) throw AddressError{target, false, true};
+            if (target & 1) {
+                _cycles -= 2;
+                throw AddressError{target, false, true};
+            }
             _pc = target;
             _cycles += 2;
             return;
@@ -1132,7 +1153,7 @@ void Cpu::executeGroup5(uint16_t opcode) {
     const bool isSub = opcode & 0x0100;
     if (mode == 1) { // ADDQ/SUBQ to An: whole register, no flags
         _a[reg] += isSub ? static_cast<uint32_t>(-quick) : static_cast<uint32_t>(quick);
-        _cycles += 4;
+        _cycles += sizeBits == 2 ? 2 : 4; // SingleStepTests: .l 6, .w 8
         return;
     }
     const int size = sizeFromBits(sizeBits);
@@ -1152,15 +1173,66 @@ void Cpu::executeBranch(uint16_t opcode) {
     const uint32_t target = base + static_cast<uint32_t>(displacement);
     if (condition == 1) { // BSR
         push32(_pc);
+        if ((target & 1) && (opcode & 0xff)) _cycles += 2;
     }
     else if (!testCondition(condition, _sr)) {
-        _cycles += (opcode & 0xff) ? 4 : 4;
+        _cycles += 4; // 8 (.b) or 12 (.w) in total
         return;
     }
-    if (target & 1) throw AddressError{target, false, true};
+    if (target & 1) {
+        if (condition != 1 || (opcode & 0xff) == 0) _cycles += (opcode & 0xff) ? 2 : -2;
+        throw AddressError{target, false, true};
+    }
     _pc = target;
-    _cycles += 2;
+    // Taken: 10 cycles (BSR 18) for both displacement sizes.
+    _cycles += (opcode & 0xff) ? 6 : 2;
 }
+
+namespace {
+
+// Exact DIVU/DIVS times (internal cycles after the operand is read), from
+// Jorge Cwik's analysis of the 68000 division microcode.
+int divuCycles(uint32_t dividend, uint16_t divisor) {
+    if ((dividend >> 16) >= divisor) return 10;
+    int cycles = 38;
+    const uint32_t shiftedDivisor = uint32_t{divisor} << 16;
+    for (int i = 0; i < 15; ++i) {
+        const bool topBit = dividend & 0x80000000u;
+        dividend <<= 1;
+        if (topBit) {
+            dividend -= shiftedDivisor;
+        }
+        else {
+            cycles += 2;
+            if (dividend >= shiftedDivisor) {
+                dividend -= shiftedDivisor;
+                --cycles;
+            }
+        }
+    }
+    return cycles * 2;
+}
+
+int divsCycles(int32_t dividend, int16_t divisor) {
+    int cycles = 6;
+    if (dividend < 0) ++cycles;
+    const uint32_t absDividend = dividend < 0 ? 0u - static_cast<uint32_t>(dividend) : static_cast<uint32_t>(dividend);
+    const uint32_t absDivisor = divisor < 0 ? static_cast<uint32_t>(-int32_t{divisor}) : static_cast<uint32_t>(divisor);
+    // SingleStepTests: a quotient that does not fit 16 signed bits takes the
+    // short overflow time too, not only the early (|dividend| >> 16) check.
+    const int64_t quotient64 = int64_t{dividend} / divisor;
+    if ((absDividend >> 16) >= absDivisor || quotient64 < -32768 || quotient64 > 32767) return (cycles + 2) * 2;
+    cycles += 55;
+    if (divisor >= 0) cycles += dividend >= 0 ? -1 : 1;
+    uint32_t quotient = absDividend / absDivisor;
+    for (int i = 0; i < 15; ++i) {
+        if (!(quotient & 0x8000u)) ++cycles;
+        quotient <<= 1;
+    }
+    return cycles * 2;
+}
+
+} // namespace
 
 void Cpu::divide(uint16_t opcode, bool isSigned) {
     const int mode = (opcode >> 3) & 7;
@@ -1182,7 +1254,7 @@ void Cpu::divide(uint16_t opcode, bool isSigned) {
     if (isSigned) {
         const int64_t quotient = int64_t{static_cast<int32_t>(dividend)} / static_cast<int16_t>(divisor);
         const int64_t remainder = int64_t{static_cast<int32_t>(dividend)} % static_cast<int16_t>(divisor);
-        _cycles += 154;
+        _cycles += divsCycles(static_cast<int32_t>(dividend), static_cast<int16_t>(divisor)) - 4; // the count includes the opcode fetch
         if (quotient < -32768 || quotient > 32767) {
             _sr = static_cast<uint16_t>((_sr & ~flagC) | flagV);
             return;
@@ -1193,7 +1265,7 @@ void Cpu::divide(uint16_t opcode, bool isSigned) {
     }
     const uint32_t quotient = dividend / divisor;
     const uint32_t remainder = dividend % divisor;
-    _cycles += 136;
+    _cycles += divuCycles(dividend, static_cast<uint16_t>(divisor)) - 4;
     if (quotient > 0xffff) {
         _sr = static_cast<uint16_t>((_sr & ~flagC) | flagV);
         return;
