@@ -5,7 +5,7 @@
 #include <neo/applet.h>
 #include <neo/syscalls.h>
 
-NEO_APPLET(0xA1F0, "Hello matneo", "matneo SDK example", 1, 0);
+NEO_APPLET(0xFF70, "Hello matneo", "matneo SDK example", 1, 0);
 
 static int opened = 0;
 int step = 1;                /* initialized data (global, so it stays in RAM) */

@@ -50,6 +50,10 @@ void _neo_entry(void);
 
 #define NEO_APPLET_FLAG_HIDDEN 0x001
 
+/* Replies written to *status. NEO_REPLY_LEAVE makes the OS's event loop leave
+ * the applet (OS 3.14, reply 7 handled at $417B50), as Esc in AlphaWord. */
+enum { NEO_REPLY_NONE = 0, NEO_REPLY_LEAVE = 7 };
+
 /* Declares the applet header:
  *   NEO_APPLET(0xA180, "Hello", "matneo SDK example", 1, 0);
  */

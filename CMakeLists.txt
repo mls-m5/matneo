@@ -159,6 +159,8 @@ endif()
 if(NOT EMSCRIPTEN)
     include(sdk/neo-applet.cmake)
     matneo_add_applet(hello examples/hello/hello.c)
+    matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
+        applets/editor/keyboard_layout.c)
     if(MATNEO_APPLET_SDK AND BUILD_TESTING)
         # Boots with hello.os3kapp in the flash, opens it from the applet menu
         # (sixth entry) and types three letters (skipped without the dumps).
@@ -168,5 +170,19 @@ if(NOT EMSCRIPTEN)
             --applet "${CMAKE_CURRENT_BINARY_DIR}/hello.os3kapp"
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/applet-hello.png")
         set_tests_properties(applet_hello PROPERTIES SKIP_RETURN_CODE 77)
+        # matneo Edit (docs/editor.md): types "smörgåsbord" with the Swedish
+        # layout (; and [ are ö and å), Enter, "hej", Left, Cmd-L to US, "[]".
+        set(open_editor --press 2:Y --press 3:Enter --press 13:Applets --press 14:Down --press 14.4:Down
+            --press 14.8:Down --press 15.2:Down --press 15.6:Down --press 16.4:Enter
+            --applet "${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp")
+        add_test(NAME applet_editor COMMAND matneo-check --seconds 24 ${open_editor}
+            --type 17.5:sm --press "18:;" --type 18.25:rg --press "18.75:[" --type 19:sbord --press 20.25:Enter
+            --type 20.5:Hej --press 21.25:Left --press 21.5:Command --press 21.52:L --press "22:[" --press "22.25:]"
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-typing.png")
+        # Esc leaves to the applet menu; opened again, the text is still there.
+        add_test(NAME applet_editor_reopen COMMAND matneo-check --seconds 23 ${open_editor}
+            --type 17.5:abc --press 19:Esc --press 20.5:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-reopen.png")
+        set_tests_properties(applet_editor applet_editor_reopen PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()

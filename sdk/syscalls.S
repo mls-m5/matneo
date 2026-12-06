@@ -26,6 +26,8 @@
     neo_syscall 37, _neo_GetKey
     neo_syscall 38, DrainKeyBuffer
     neo_syscall 39, _neo_IsKeyReady
+    neo_syscall 51, _neo_GetKeyReleaseEvents
+    neo_syscall 52, SetKeyReleaseEvents
     neo_syscall 53, SleepCentiseconds
     neo_syscall 56, GetUptimeCentiseconds
     neo_syscall 57, GetUptimeMilliseconds
