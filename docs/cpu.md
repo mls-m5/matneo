@@ -102,3 +102,32 @@ generator is Thomas Harte's CLK, see the repository's README):
   firmware relies on), trace timing details, STOP/RESET timing beyond the
   tests, and interrupt acknowledge timing (44 cycles, not checked by the tests).
 - 68010+ instructions are illegal, as on the 68000.
+
+## Disassembler
+
+`src/disassembler.h`: `disassemble(read16, address)` or
+`disassemble(bytes, address)` returns mnemonic, operands and length in the
+syntax capstone prints (`move.w #$2700, sr`, `movem.l d2-d7/a2, -(a7)`,
+`$1000(pc)` with the target address, branches with the target). Only 68000
+encodings are decoded; anything else is `dc.w $xxxx` (2 bytes). The command
+line tool:
+
+```sh
+build/matneo-dis FILE BASE [START] [COUNT]     # e.g. an .os3kos at 0x410000
+```
+
+`tools/compare_disassembly.py [FILE [BASE]]` sweeps a file with matneo-dis and
+disassembles every instruction address with capstone 5 (68000 mode). On the
+2012 OS image (`os3kneorom.os3kos` at `$410000`, 147,631 sweep positions,
+code and data together) the two agree on 147,164 of the 147,281 positions
+where capstone stays within the 68000 (99.92 %). The rest are capstone
+mistakes for the 68000, which matneo-dis handles as the 68000 does:
+
+- capstone decodes 68020 forms in 68000 mode: index words with bit 8 set
+  (memory indirect and full format), scale factors, bit fields (350 cases,
+  counted apart by the script);
+- `btst Dn, #imm` with a 32-bit immediate (the 68000 reads one word);
+- `bra.b`/`bcc.b` with displacement `$ff` as `dc.w` (68020 `bra.l`);
+- `roxr.b Dx, Dy` (register count) as `roxr.l #n`;
+- static bit operations on Dn are `.l` (capstone `.b`), dynamic bit
+  operations on memory `.b`; the script ignores bit operation sizes.

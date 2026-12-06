@@ -19,6 +19,7 @@ set(MATNEO_CPU_TEST_DIR "/pis/tools/680x0-tests/68000/v1" CACHE PATH "SingleStep
 
 add_library(matneo_core STATIC
     src/cpu.cpp
+    src/disassembler.cpp
     src/dragonball.cpp
     src/firmware.cpp
     src/flash.cpp
@@ -39,6 +40,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 
     foreach(test_name IN ITEMS
             cpu
+            disassembler
             flash
             lcd
             machine
@@ -57,6 +59,8 @@ endif()
 
 # SingleStepTests runner for the 68000 core (docs/cpu.md).
 if(NOT EMSCRIPTEN)
+    add_executable(matneo-dis src/dis_main.cpp)
+    target_link_libraries(matneo-dis PRIVATE matneo_core)
     add_executable(matneo-cputest src/cputest_main.cpp src/singlestep.cpp)
     target_link_libraries(matneo-cputest PRIVATE matneo_core)
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
