@@ -17,6 +17,22 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure -j4
 ```
 
+SDL2 is needed for the window (`libsdl2-dev`); `-DMATNEO_BUILD_GUI=OFF` builds without it.
+
+## Running
+
+```sh
+build/matneo
+```
+
+- The firmware comes from the dump directory (`--dump DIR`).
+- RAM and flash are kept in `~/.local/share/matneo/neo.state`.
+- The first start asks the lithium-battery question: press Y, then Enter.
+- The PC keyboard is the Neo's keyboard. Ctrl+Shift+R resets, Ctrl+Shift+S takes a
+  screenshot, Ctrl+Shift+F toggles fullscreen, and Ctrl+Shift+Q quits.
+
+Details: [docs/frontends.md](docs/frontends.md).
+
 ## Documentation
 
 All documentation is in [docs/](docs/): the hardware

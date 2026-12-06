@@ -64,6 +64,23 @@ if(NOT EMSCRIPTEN)
     endif()
 endif()
 
+# The native frontend (docs/frontends.md).
+if(MATNEO_BUILD_GUI AND NOT EMSCRIPTEN)
+    find_package(SDL2 REQUIRED)
+    add_executable(matneo src/desktop_main.cpp)
+    target_link_libraries(matneo PRIVATE matneo_core SDL2::SDL2)
+    target_compile_definitions(matneo PRIVATE MATNEO_DUMP_DIR="${MATNEO_DUMP_DIR}")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(matneo PRIVATE -Wall -Wextra)
+    endif()
+    if(BUILD_TESTING)
+        # Smoke test without a display: boots for 2 s (120 frames) and quits.
+        # Skipped (exit code 77) without the dumps.
+        add_test(NAME desktop_smoke COMMAND matneo --no-state --frames 120)
+        set_tests_properties(desktop_smoke PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+    endif()
+endif()
+
 # SingleStepTests runner for the 68000 core (docs/cpu.md).
 if(NOT EMSCRIPTEN)
     add_executable(matneo-cputest src/cputest_main.cpp src/singlestep.cpp)
