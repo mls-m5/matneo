@@ -41,6 +41,40 @@ void SleepCentiseconds(uint32_t centiseconds);            /* 53 */
 uint32_t GetUptimeCentiseconds(void);                     /* 56 */
 uint32_t GetUptimeMilliseconds(void);                     /* 57 */
 
+/* Files (services 100-127). Each applet has its own folder of files in the
+ * OS's RAM file system; the OS selects it while the applet runs. Ids are
+ * 1..127, results below 0 are errors. Lengths in bytes. See betawise
+ * os3k/os3k_file.h for the details and docs/editor.md for how matneo Edit
+ * uses them (like AlphaWord: eight files tagged with the File 1-8 key codes). */
+enum { NEO_FILE_SEEK_START = 0, NEO_FILE_SEEK_CURRENT = 1, NEO_FILE_SEEK_END = 2 };
+enum { NEO_FILE_WRITE_APPEND = 1, NEO_FILE_WRITE_INSERT = 2, NEO_FILE_WRITE_OVERWRITE = 3 };
+enum { NEO_FILE_OPEN_KEEP_POSITION = 0, NEO_FILE_OPEN_REWIND = 1 };
+/* FileSetCurrentLength selector: make the current length the saved length. */
+#define NEO_FILE_LENGTH_SAVE_CURRENT (-3)
+
+int32_t FileSeek(uint32_t fileId, int32_t offset, uint32_t origin);                       /* 100 */
+int32_t FileTell(uint32_t fileId);                                                      /* 101 */
+int32_t FileWriteBuffer(uint32_t fileId, const void *source, uint32_t count, uint32_t mode); /* 102 */
+int32_t FileReadBuffer(uint32_t fileId, void *destination, uint32_t count);             /* 103 */
+int32_t FileGetCurrentId(void);                                                         /* 106 */
+uint32_t FileGetFreeSpace(void);                                                        /* 107 */
+int32_t FileQuerySize(uint32_t fileId);                                                 /* 109 */
+int32_t FileSetCurrentLength(int32_t lengthOrSelector);                                 /* 110: the current (opened) file */
+int32_t FileGetCapacity(uint32_t fileId);                                               /* 111 */
+int32_t FileOpen(uint32_t fileId, uint32_t mode);                                       /* 114: makes it current */
+void FileClose(void);                                                                   /* 115 */
+int32_t FileCreate(uint32_t group, const char *name, uint32_t reserved, uint32_t capacity); /* 122: new id */
+int32_t FileDelete(uint32_t fileId);                                                    /* 123 */
+uint32_t _neo_FileAccessName(uint32_t fileId, char *name, uint32_t rename);             /* 124 */
+int32_t FileAccessTag(uint32_t fileId, uint32_t tag, uint16_t *output);                 /* 125: output 0 sets the tag */
+int32_t FileFindByTag(uint32_t tag);                                                    /* 126 */
+int32_t FileResolveId(uint32_t idLow, uint32_t idHigh);                                 /* 127 */
+
+/* Reads (rename 0, name: 16 bytes) or sets (rename 1) a file's name; 0 on failure. */
+static inline int FileAccessName(uint32_t fileId, char *name, int rename) {
+    return _neo_FileAccessName(fileId, name, rename != 0) != 0;
+}
+
 /* Waits for a key event: key code in the low byte, modifier bits above. */
 static inline uint16_t WaitForKey(void) { return (uint16_t)_neo_WaitForKey(); }
 /* The oldest key event, or 0 when none is queued. */

@@ -204,6 +204,24 @@ if(NOT EMSCRIPTEN)
         add_test(NAME applet_editor_reopen COMMAND matneo-check --seconds 23 ${open_editor}
             --type 17.5:abc --press 19:Esc --press 20.5:Enter
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-reopen.png")
-        set_tests_properties(applet_editor applet_editor_reopen PROPERTIES SKIP_RETURN_CODE 77)
+        # Files: "ett" in File 1, F2, "tva" in File 2, Esc. The OS file table
+        # (--files) must hold both texts in matneo Edit's folder; the state
+        # (RAM and flash) is saved for the next test.
+        add_test(NAME applet_editor_files COMMAND matneo-check --seconds 22 ${open_editor}
+            --type 17.5:ett --press 18.5:F2 --type 19:tva --press 20:Esc --files
+            --save-state "${CMAKE_CURRENT_BINARY_DIR}/editor-files.state")
+        set_tests_properties(applet_editor_files PROPERTIES FIXTURES_SETUP editor_files
+            PASS_REGULAR_EXPRESSION "matneo Edit:\n[^\n]*File 1 +3 bytes \"ett\"\n[^\n]*File 2 +3 bytes \"tva\"")
+        # Reboot with that state, open the editor (it shows File 2, where it
+        # was) and press F1: File 1 is read from the file system.
+        add_test(NAME applet_editor_reboot COMMAND matneo-check --seconds 10
+            --applet "${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp"
+            --load-state "${CMAKE_CURRENT_BINARY_DIR}/editor-files.state"
+            --press 4:Applets --press 5:Down --press 5.4:Down --press 5.8:Down --press 6.2:Down --press 6.6:Down
+            --press 7.4:Enter --press 8.5:F1
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-reboot.png")
+        set_tests_properties(applet_editor_reboot PROPERTIES FIXTURES_REQUIRED editor_files)
+        set_tests_properties(applet_editor applet_editor_reopen applet_editor_files applet_editor_reboot
+            PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()

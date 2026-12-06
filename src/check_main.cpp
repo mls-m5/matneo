@@ -14,6 +14,9 @@
 // --messages log every call of an applet message handler (message, param, status*)
 // --memory ADDR LEN  hex dump at the end (hex values, may be repeated)
 // --dump-ram FILE    write the 512 KiB RAM to FILE at the end
+// --files    list the OS's RAM file table at the end (docs/editor.md)
+// --save-state FILE  save RAM and flash at the end (the frontend's state file)
+// --load-state FILE  start from a saved state (RAM and flash) instead of fresh RAM
 // --applet   FILE.os3kapp adds a SmartApplet to the flash image; may be repeated
 // --port     T:PORT:VALUE sets the input level of port PORT (A..M) to VALUE (hex) at T s
 // --press    T:KEY presses KEY (a name from keymap.cpp, e.g. Y, Enter, Space) at
@@ -49,6 +52,55 @@ using namespace matneo;
 
 namespace {
 
+// The OS's RAM file system (OS 3.14, docs/editor.md): a folder table at
+// $0FD2 with 8 bytes per applet index (pointer to the folder's first file
+// entry, number of files, last file), file entries of 0x48 bytes laid out as
+// betawise's FileInfo_t (data address, length, ..., name at 0x34, id at 0x44,
+// tag at 0x46), the applet headers' addresses at $0E0A. Prints every folder
+// with its files and the start of their text.
+std::string formatFileTable(Machine &machine) {
+    const auto read32 = [&](uint32_t address) {
+        return static_cast<uint32_t>(machine.peek8(address) << 24 | machine.peek8(address + 1) << 16 |
+                                     machine.peek8(address + 2) << 8 | machine.peek8(address + 3));
+    };
+    const auto readString = [&](uint32_t address, uint32_t size) {
+        std::string text;
+        for (uint32_t i = 0; i < size && machine.peek8(address + i); ++i) text += static_cast<char>(machine.peek8(address + i));
+        return text;
+    };
+    std::string out = "files:\n";
+    for (uint32_t applet = 0; applet < 32; ++applet) {
+        const uint32_t folder = 0x0fd2 + applet * 8;
+        const uint32_t first = read32(folder);
+        const unsigned count = machine.peek8(folder + 4);
+        if (first == 0 || count == 0 || count == 0xff) continue;
+        const uint32_t header = read32(0x0e0a + applet * 4);
+        char line[240];
+        std::snprintf(line, sizeof line, "  applet %u %s:\n", applet, header ? readString(header + 0x18, 36).c_str() : "?");
+        out += line;
+        for (unsigned index = 0; index < count; ++index) {
+            const uint32_t entry = first + index * 0x48;
+            const uint32_t data = read32(entry);
+            const uint32_t length = read32(entry + 4);
+            const unsigned id = machine.peek8(entry + 0x44) << 8 | machine.peek8(entry + 0x45);
+            const unsigned tag = machine.peek8(entry + 0x46) << 8 | machine.peek8(entry + 0x47);
+            std::string text;
+            for (uint32_t i = 0; i < std::min<uint32_t>(length, 48); ++i) {
+                const uint8_t c = machine.peek8(data + i);
+                text += c == '\r' ? std::string("\\r") : c >= 0x20 && c < 0x7f ? std::string(1, static_cast<char>(c)) : "?";
+            }
+            std::snprintf(line, sizeof line, "    id $%04X tag $%02X %-15s %6u bytes \"%s\"\n", id, tag,
+                          readString(entry + 0x34, 15).c_str(), length, text.c_str());
+            out += line;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+namespace {
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -81,6 +133,9 @@ int main(int argc, char **argv) {
     std::vector<uint32_t> breakpoints;
     std::vector<std::pair<uint32_t, uint32_t>> memoryDumps;
     std::string ramPath;
+    std::string saveStatePath;
+    std::string loadStatePath;
+    bool listFiles = false;
     bool logSyscalls = false;
     bool logMessages = false;
     const auto parseHex = [](const char *text) {
@@ -107,6 +162,9 @@ int main(int argc, char **argv) {
         else if (arg == "--syscalls") logSyscalls = true;
         else if (arg == "--messages") logMessages = true;
         else if (arg == "--dump-ram" && hasValue) ramPath = argv[++i];
+        else if (arg == "--save-state" && hasValue) saveStatePath = argv[++i];
+        else if (arg == "--load-state" && hasValue) loadStatePath = argv[++i];
+        else if (arg == "--files") listFiles = true;
         else if (arg == "--memory" && i + 2 < argc) {
             const uint32_t address = parseHex(argv[++i]);
             memoryDumps.emplace_back(address, parseHex(argv[++i]));
@@ -183,6 +241,10 @@ int main(int argc, char **argv) {
         }
         session.loadFlash(image.data());
         if (peer) peer->loadFlash(image.data());
+        if (!loadStatePath.empty() && !session.loadState(loadStatePath)) {
+            std::fprintf(stderr, "matneo-check: cannot load the state %s\n", loadStatePath.c_str());
+            return 1;
+        }
     }
     catch (const std::exception &error) {
         std::fprintf(stderr, "matneo-check: %s\n", error.what());
@@ -300,6 +362,11 @@ int main(int argc, char **argv) {
     }
     for (const auto &[address, length] : memoryDumps) {
         std::printf("memory $%06X, %u bytes:\n%s", address, length, hexDump(machine, address, length).c_str());
+    }
+    if (listFiles) std::printf("%s", formatFileTable(machine).c_str());
+    if (!saveStatePath.empty()) {
+        std::printf(session.saveState(saveStatePath) ? "state saved to %s\n" : "could not save the state to %s\n",
+                    saveStatePath.c_str());
     }
     if (!ramPath.empty()) {
         std::ofstream file{ramPath, std::ios::binary};

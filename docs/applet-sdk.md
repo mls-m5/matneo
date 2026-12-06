@@ -58,6 +58,11 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
   applet is left with the Applets key.
 - With the system font the screen shows 4 text rows of 42 columns; rows and
   columns are one-based. See [editor.md](editor.md) for display details.
+- Files: `sdk/include/neo/syscalls.h` declares the file services
+  (`FileCreate`, `FileFindByTag`, `FileOpen`, `FileReadBuffer`,
+  `FileWriteBuffer`, ...). Each applet has its own folder in the OS's RAM file
+  system; [editor.md](editor.md) shows how matneo Edit uses them like
+  AlphaWord and how the OS stores them.
 - Raw key events: `SetKeyReleaseEvents(1)` makes the OS pass every key press
   and release as `MSG_KEY` (key code and modifier bits) instead of
   translating typing keys to `MSG_CHAR`. Writing `NEO_REPLY_LEAVE` (7) to
