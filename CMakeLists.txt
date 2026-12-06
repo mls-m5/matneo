@@ -73,6 +73,12 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_test(NAME editor_core COMMAND editor_core_test)
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
+    # File transfer with a real Neo over usbfs (docs/usb-transfer.md).
+    add_executable(matneo-usb src/usb_main.cpp src/usbfs_transport.cpp)
+    target_link_libraries(matneo-usb PRIVATE matneo_core)
+endif()
+
 if(NOT EMSCRIPTEN)
     add_executable(matneo-check src/check_main.cpp)
     target_link_libraries(matneo-check PRIVATE matneo_core)

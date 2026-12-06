@@ -60,5 +60,23 @@ Planned (roadmap U2/U3):
   direct-mode protocol from a host-side endpoint inside the emulator (file
   export from the emulator without any USB hardware).
 - **U3**: `matneo-usb`, a small Linux tool (usbfs, no libusb needed) that talks
-  direct mode to a real Neo: list files, export all files as UTF-8 text, write
-  a text file to a file slot. Same protocol code as U2.
+  direct mode to a real Neo. Written (`src/usb_main.cpp`,
+  `src/usbfs_transport.cpp`, protocol in `src/neo_protocol.cpp`, tested
+  against a simulated Neo in `test/neo_protocol_test.cpp`) but **not yet tried
+  on a real Neo**:
+
+  ```sh
+  build/matneo-usb info                # OS version and applets
+  build/matneo-usb files               # AlphaWord's files
+  build/matneo-usb get 1               # File 1 as UTF-8 on stdout
+  build/matneo-usb get-all backup/     # backup/File 1.txt ... File 8.txt
+  build/matneo-usb put 2 text.txt --yes   # replace File 2
+  build/matneo-usb files --applet FF71    # matneo Edit's files
+  build/matneo-usb keyboard            # back to keyboard mode
+  ```
+
+  The device node needs read/write access: a udev rule such as
+  `SUBSYSTEMS=="usb", ATTRS{idVendor}=="081e", MODE="0660", GROUP="plugdev"`
+  in `/etc/udev/rules.d/50-alphasmart.rules` (the tool prints this when access
+  is denied). å, ä and ö are converted to and from the Neo's character set
+  (Windows-1252 in the upper half).
