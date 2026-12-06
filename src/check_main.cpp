@@ -24,6 +24,10 @@
 //            digits and spaces from T on, 0.25 s per key.
 // --usb-cable T  plug the USB cable into a PC at T seconds (docs/usb.md)
 // --usb-log N    print up to N register accesses of the USB controller
+// --usb-enumerate T  plug in and enumerate at T s; --usb-direct switches to direct mode
+//            and reads the AlphaWord (and matneo Edit) files; --usb-export DIR writes them
+//            as UTF-8 .txt; --usb-import N=FILE writes FILE into AlphaWord file N first;
+//            --usb-keyboard S polls the HID endpoint for S s (Send); --usb-expect-file TEXT
 // --ir-peer  run a second Neo (B) in lockstep, its IR port facing A's (docs/infrared.md);
 //            --peer-press / --peer-type script B's keys, --peer-screen FILE.png writes its LCD
 // --ir-log   print every IR byte (A>B / B>A, "lost" when the other side could not receive)
@@ -38,12 +42,14 @@
 #include "png_writer.h"
 #include "usb_host.h"
 #include "usb_neo_transport.h"
+#include "usb_transfer.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -129,6 +135,9 @@ int main(int argc, char **argv) {
     bool usbDirect = false;  // --usb-direct: switch to direct mode and read the AlphaWord files
     double usbKeyboardFor = 0; // --usb-keyboard S: stay in keyboard mode and decode HID reports for S seconds
     std::string usbTyped;      // text decoded from the HID reports
+    std::string usbExportDir;  // --usb-export DIR: write the files read in direct mode as .txt
+    bool usbUnplug = false;    // --usb-unplug: pull the cable after the USB action
+    std::vector<std::pair<int, std::string>> usbImports; // --usb-import N=FILE
     std::string usbExpectFile; // --usb-expect-file TEXT: a file read over USB must contain TEXT
     bool usbExpectFound = false;
     bool irPeer = false;
@@ -204,6 +213,21 @@ int main(int argc, char **argv) {
         else if (arg == "--usb-verbose") usbVerbose = true;
         else if (arg == "--usb-direct") usbDirect = true;
         else if (arg == "--usb-keyboard" && hasValue) usbKeyboardFor = std::atof(argv[++i]);
+        else if (arg == "--usb-unplug") usbUnplug = true;
+        else if (arg == "--usb-export" && hasValue) {
+            usbExportDir = argv[++i];
+            usbDirect = true;
+        }
+        else if (arg == "--usb-import" && hasValue) {
+            const std::string value = argv[++i];
+            const auto equals = value.find('=');
+            if (equals == std::string::npos) {
+                std::fprintf(stderr, "matneo-check: --usb-import needs N=FILE\n");
+                return 2;
+            }
+            usbImports.emplace_back(std::atoi(value.substr(0, equals).c_str()), value.substr(equals + 1));
+            usbDirect = true;
+        }
         else if (arg == "--usb-expect-file" && hasValue) usbExpectFile = argv[++i];
         else if (arg == "--ir-peer") irPeer = true;
         else if (arg == "--ir-log") irLog = true;
@@ -364,7 +388,7 @@ int main(int argc, char **argv) {
     };
     const auto runUsbAction = [&]() {
         session.setUsbCable(true);
-        if (!usbHost.waitForConnect(5)) {
+        if (!usbHost.waitForFreshConnect(5)) {
             std::printf("usb: the Neo did not connect\n");
             return;
         }
@@ -383,18 +407,12 @@ int main(int argc, char **argv) {
             // Poll the interrupt IN endpoint like a PC's HID driver and turn the
             // boot-protocol keyboard reports into text (US layout).
             const double end = now + usbKeyboardFor;
-            std::array<uint8_t, 6> previous{};
+            usb::HidTextCapture capture;
             while (now < end) {
                 const auto report = usbHost.inPacket(2, 0.01);
-                if (!report || report->size() < 8) continue;
-                const bool shift = (*report)[0] & 0x22;
-                for (size_t i = 2; i < 8; ++i) {
-                    const uint8_t usage = (*report)[i];
-                    if (!usage || std::find(previous.begin(), previous.end(), usage) != previous.end()) continue;
-                    usbTyped += usb::hidUsageToText(usage, shift);
-                }
-                std::copy(report->begin() + 2, report->begin() + 8, previous.begin());
+                if (report) capture.feed(*report);
             }
+            usbTyped = capture.text();
             std::printf("usb: keyboard reports typed \"%s\"\n", usbTyped.c_str());
             if (!usbExpectFile.empty() && usbTyped.find(usbExpectFile) != std::string::npos) usbExpectFound = true;
             return;
@@ -406,28 +424,37 @@ int main(int argc, char **argv) {
             return;
         }
         std::printf("usb: direct mode %04X:%04X at %.3f s\n", direct->vendor, direct->product, now);
-        for (const auto &ep : direct->endpoints) {
-            std::printf("usb:   endpoint %02X attributes %02X max packet %u\n", ep.address, ep.attributes, ep.maxPacket);
-        }
         try {
             UsbNeoTransport transport{usbHost, *direct};
             NeoProtocol neo{transport};
             std::printf("usb: protocol version %04X\n", neo.hello());
-            neo.reset();
-            neo.switchApplet(neo::appletSystem);
-            const auto files = neo.listFiles(neo::appletAlphaWord);
-            for (const auto &file : files) {
-                // Like neotools: every operation is its own dialogue (reset, switch).
-                neo.reset();
-                neo.switchApplet(neo::appletSystem);
-                const auto bytes = neo.readFile(neo::appletAlphaWord, file);
-                const std::string text = neo::neoTextToUtf8(bytes);
-                std::printf("usb: AlphaWord file %d \"%s\" (%zu bytes): %s\n", file.index, file.name.c_str(),
-                            bytes.size(), text.c_str());
-                if (!usbExpectFile.empty() && text.find(usbExpectFile) != std::string::npos) usbExpectFound = true;
+            for (const auto &[index, path] : usbImports) {
+                const auto bytes = firmware::readFile(path);
+                usb::writeTextFile(neo, neo::appletAlphaWord, index, std::string(bytes.begin(), bytes.end()));
+                std::printf("usb: imported %s into AlphaWord file %d\n", path.c_str(), index);
             }
+            std::vector<usb::TextFile> files = usb::readTextFiles(neo, neo::appletAlphaWord);
+            const auto edit = usb::readTextFiles(neo, usb::appletMatneoEdit);
+            files.insert(files.end(), edit.begin(), edit.end());
+            if (!usbExportDir.empty()) std::filesystem::create_directories(usbExportDir);
+            for (const auto &file : files) {
+                std::printf("usb: applet %04X file %d \"%s\" (%zu bytes): %s\n", file.applet, file.index,
+                            file.name.c_str(), file.text.size(), file.text.c_str());
+                if (!usbExpectFile.empty() && file.text.find(usbExpectFile) != std::string::npos) usbExpectFound = true;
+                if (!usbExportDir.empty()) {
+                    const auto path = std::filesystem::path{usbExportDir} / usb::exportFileName(file);
+                    std::ofstream{path, std::ios::binary} << file.text;
+                    std::printf("usb: exported %s\n", path.string().c_str());
+                }
+            }
+            neo.restart(); // back to keyboard mode, as NEO Manager leaves it
         } catch (const std::exception &error) {
             std::printf("usb: protocol error at %.3f s: %s\n", now, error.what());
+        }
+        if (usbUnplug) {
+            usbHost.waitForConnect(3); // the Neo comes back in keyboard mode after the restart
+            session.setUsbCable(false);
+            std::printf("usb: unplugged at %.3f s\n", now);
         }
     };
     std::map<uint32_t, uint64_t> pcBlocks; // 256-byte blocks

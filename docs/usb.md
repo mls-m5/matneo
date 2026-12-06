@@ -139,6 +139,45 @@ Two things learnt about the protocol and fixed or noted:
 - After a file read, the next command gets no answer until a new `reset`/`switch` dialogue.
   neotools wraps every operation in one, and so does `matneo-check`.
 
+## From the frontends
+
+The desktop program ([frontends.md](frontends.md)) uses the same pieces (`src/usb_transfer.*`):
+
+- **Ctrl+Shift+U**:
+  - Plugs in, waits for the connect, enumerates in keyboard mode.
+  - Then polls the HID interrupt endpoint once per emulated millisecond inside the normal
+    frame loop (`UsbHost::tryIn`, with a start-of-frame per millisecond).
+  - `HidTextCapture` turns the reports into text. After 2 quiet emulated seconds the text is
+    written to `matneo-send-*.txt` (a download in the web build).
+  - Pressing it again unplugs.
+- **Ctrl+Shift+E / I**:
+  - Unplug for a second, plug in, `usb::openDirectMode`, then `NeoProtocol` (export:
+    `readTextFiles` for AlphaWord and matneo Edit; import: `writeTextFile`).
+  - Then `restart()` back to keyboard mode, and unplug.
+  - `NeoProtocol` is synchronous, so the session runs to the end inside one frame. The host's
+    `advance` callback runs the Neo and, about 60 times per real second, handles window
+    events and redraws. The window stays live; closing it cancels the session.
+
+Things the firmware taught us here:
+- **Unplugged means PB1 low.**
+  - With PB1 left high (and PF7 high) the OS sees "type 6" and ignores it.
+  - But the USB keyboard loop only notices a removed cable when PB1 goes low.
+  - `setUsbCable(false)` therefore sets port B to `FD`.
+- **Wait for a fresh connect.**
+  - After an earlier session the controller still has its D+ pull-up on, so a host sees a
+    device at once.
+  - The firmware has not noticed the new cable yet and answers nothing.
+  - `UsbHost::waitForFreshConnect` first waits (up to 3 s) for the firmware's soft reset to
+    drop the pull-up, then for the new connect.
+- **One request per dialogue.**
+  - After a file write the Neo does not answer a second request in the same dialogue.
+  - `usb::readTextFiles` therefore does `reset` + `switch` before every attribute query and
+    every read, as neotools does.
+- **Send needs a moment.** The keyboard loop reacts to Send about 3 s after plugging in;
+  earlier presses are ignored.
+- **å, ä and ö round-trip.** An imported UTF-8 file with them shows correctly in AlphaWord.
+  The Neo's upper half is Windows-1252 (`neo_protocol`'s conversion).
+
 ## matneo-check options
 
 | Option | Meaning |
@@ -147,6 +186,9 @@ Two things learnt about the protocol and fixed or noted:
 | `--usb-enumerate T` | at T s: plug in, wait for the connect, enumerate, print the descriptors |
 | `--usb-direct` | then switch to direct mode and read every AlphaWord file with `NeoProtocol` |
 | `--usb-keyboard S` | instead stay in keyboard mode and poll the HID endpoint for S s, decoding the reports to text (US layout); press `Send` with `--press` meanwhile |
+| `--usb-export DIR` | (implies `--usb-direct`) write the files read as UTF-8 `.txt` into DIR |
+| `--usb-import N=FILE` | (implies `--usb-direct`) write UTF-8 FILE into AlphaWord file N before reading; repeatable |
+| `--usb-unplug` | pull the cable when the USB action is done (the Neo goes back to its applet) |
 | `--usb-expect-file TEXT` | exit 1 unless a file read (or the typed text) contains TEXT |
 | `--usb-verbose` | print every SETUP and bulk packet |
 | `--usb-log N` | print up to N controller register accesses with the CPU's pc |
@@ -158,3 +200,5 @@ Two things learnt about the protocol and fixed or noted:
 | `test/usb_test.cpp` (no dumps) | chip ID, write-1-to-clear interrupts, byte writes to one-byte registers, soft connect, INT gating, EP0 setup/IN/status handshakes, NAK until validated, zero-length packets, control-write auto status, STALL; `UsbHost` enumeration and bulk against a scripted fake firmware; HID usage decoding |
 | `usb_read_file` (ctest, dumps) | types "usb test" into File 1, plugs in, enumerates, switches to direct mode and reads File 1 with `NeoProtocol` |
 | `usb_keyboard_send` (ctest, dumps) | keyboard mode; Send types "usb test" as HID reports |
+| `usb_import_export` (ctest, dumps) | imports `test/data/usb-import.txt` (with åäö) into file 2, exports all files, unplugs and checks file 2 on the Neo's screen |
+| `desktop_usb` (ctest, dumps) | the SDL program headless: Ctrl+Shift+U with Send, then I and E; checks the Send file and the exported file 3 (`cmake/check_desktop_usb.cmake`) |

@@ -117,12 +117,13 @@ function saveNow() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 window.addEventListener('pagehide', saveNow);
 
-// Screenshots: the C++ side writes the PNG to the in-memory file system.
-window.matneoDownload = (name) => {
+// Screenshots, Send text and exports: the C++ side writes the file to the
+// in-memory file system and hands it over as a download.
+window.matneoDownload = (name, type) => {
   const data = Module.FS.readFile(name);
   Module.FS.unlink(name);
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([data], { type: 'image/png' }));
+  link.href = URL.createObjectURL(new Blob([data], { type: type || 'image/png' }));
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);

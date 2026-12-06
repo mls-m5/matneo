@@ -2,6 +2,7 @@
 #include "mls-unit-test/unittest.h"
 #include "usb_host.h"
 #include "usb_neo_transport.h"
+#include "usb_transfer.h"
 
 #include <array>
 #include <vector>
@@ -200,6 +201,27 @@ TEST_CASE("HID usages to text") {
     EXPECT_EQ(usb::hidUsageToText(0x2c, false), " ");
     EXPECT_EQ(usb::hidUsageToText(0x28, false), "\n");
     EXPECT_EQ(usb::hidUsageToText(0xe0, false), "");
+}
+
+TEST_CASE("HID text capture: new keys count, held keys and releases do not") {
+    usb::HidTextCapture capture;
+    capture.feed({0, 0, 0x0b, 0, 0, 0, 0, 0}); // h
+    capture.feed({0, 0, 0x0b, 0, 0, 0, 0, 0}); // still held
+    capture.feed({0, 0, 0, 0, 0, 0, 0, 0});    // released
+    capture.feed({0x02, 0, 0x0b, 0, 0, 0, 0, 0}); // Shift + h
+    capture.feed({0, 0, 0x2c, 0x1e, 0, 0, 0, 0}); // space and 1 together
+    capture.feed({0, 0, 0, 0, 0, 0, 0, 0});
+    capture.feed({0, 0, 0x0b, 0, 0, 0, 0, 0}); // h again after a release
+    EXPECT_EQ(capture.text(), "hH 1h");
+    EXPECT_EQ(capture.take(), "hH 1h");
+    EXPECT_EQ(capture.text(), "");
+}
+
+TEST_CASE("export file names") {
+    usb::TextFile file{0xa000, 2, "File 2/x:y", ""};
+    EXPECT_EQ(usb::exportFileName(file), "alphaword-2-File 2_x_y.txt");
+    file.applet = usb::appletMatneoEdit;
+    EXPECT_EQ(usb::exportFileName(file), "matneo-edit-2-File 2_x_y.txt");
 }
 
 TEST_SUIT_END

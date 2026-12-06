@@ -159,6 +159,10 @@ void EmulatorSession::setUsbCable(bool plugged) {
     // it back; high means something is plugged in. PF7 high would mean another
     // accessory (type 6) and PM1 high a type 4 device, so both are low for a PC.
     // PF7 and PM1 are high when nothing is plugged in (the reset levels).
+    // Unplugged, PB1 reads low: the cable provides its pull-up (with PB1 high
+    // and PF7 high the OS would see "type 6" and also ignore it, but the USB
+    // keyboard loop only notices a removed cable when PB1 goes low).
+    _machine.setPortInput(dragonball::portB, plugged ? 0xff : 0xfd);
     _machine.setPortInput(dragonball::portF, plugged ? 0x7f : 0xff);
     _machine.setPortInput(dragonball::portM, plugged ? 0xfd : 0xff);
     _usbChip.setVbus(plugged);
