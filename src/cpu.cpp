@@ -247,54 +247,37 @@ uint32_t Cpu::sub(uint32_t a, uint32_t b, int size, bool extend, bool setX) {
     return result;
 }
 
+// BCD arithmetic including the undocumented V and N flags, after Flamewing's
+// "68000 undocumented behaviour" notes (also used by the test generator).
 uint8_t Cpu::addBcd(uint8_t a, uint8_t b) {
-    const unsigned x = (_sr & flagX) ? 1 : 0;
-    const unsigned binary = unsigned{a} + b + x;
-    unsigned low = (a & 0x0fu) + (b & 0x0fu) + x;
-    unsigned result = binary;
-    if (low > 9) result += 6;
-    bool carry = false;
-    if (result > 0x99 || (a & 0xf0u) + (b & 0xf0u) + (low > 9 ? 0x10u : 0u) > 0x90u) {
-        // decimal carry out of the high digit
-    }
-    // Follows the documented hardware behaviour (as in Musashi/Moira):
-    unsigned res = (a & 0x0fu) + (b & 0x0fu) + x;
-    if (res > 9) res += 6;
-    res += (a & 0xf0u) + (b & 0xf0u);
-    const unsigned uncorrected = res;
-    carry = res > 0x99;
-    if (carry) res += 0x60;
-    setFlag(flagV, (~uncorrected & res & 0x80u) != 0);
+    const unsigned sum = unsigned{a} + b + ((_sr & flagX) ? 1u : 0u);
+    const unsigned binaryCarries = ((a & b) | (~sum & a) | (~sum & b)) & 0x88u;
+    const unsigned decimalCarries = (((sum + 0x66u) ^ sum) & 0x110u) >> 1;
+    const unsigned carries = binaryCarries | decimalCarries;
+    const unsigned correction = carries - (carries >> 2);
+    const unsigned result = sum + correction;
+    const bool carry = ((binaryCarries | (sum & ~result)) >> 7) & 1u;
     setFlag(flagC, carry);
     setFlag(flagX, carry);
-    res &= 0xffu;
-    if (res) _sr &= ~flagZ;
-    setFlag(flagN, res & 0x80u);
-    (void)result;
-    return static_cast<uint8_t>(res);
+    setFlag(flagV, ((~sum & result) >> 7) & 1u);
+    if (result & 0xffu) _sr &= ~flagZ;
+    setFlag(flagN, result & 0x80u);
+    return static_cast<uint8_t>(result);
 }
 
 uint8_t Cpu::subBcd(uint8_t a, uint8_t b) {
     // a - b - X
-    const unsigned x = (_sr & flagX) ? 1 : 0;
-    int res = static_cast<int>(a & 0x0fu) - static_cast<int>(b & 0x0fu) - static_cast<int>(x);
-    const int binary = static_cast<int>(a) - static_cast<int>(b) - static_cast<int>(x);
-    int corrected = binary;
-    if (res < 0) corrected -= 6;
-    bool carry = binary < 0;
-    if (carry) corrected -= 0x60;
-    if (corrected < 0 && !carry) {
-        // Low digit correction borrowed through the high digit.
-        carry = true;
-    }
-    (void)res;
-    const unsigned value = static_cast<unsigned>(corrected) & 0xffu;
-    setFlag(flagV, (binary & 0x80) && !(value & 0x80u));
+    const unsigned difference = unsigned{a} - b - ((_sr & flagX) ? 1u : 0u);
+    const unsigned borrows = ((~unsigned{a} & b) | (difference & ~unsigned{a}) | (difference & b)) & 0x88u;
+    const unsigned correction = borrows - (borrows >> 2);
+    const unsigned result = difference - correction;
+    const bool carry = ((borrows | (~difference & result)) >> 7) & 1u;
     setFlag(flagC, carry);
     setFlag(flagX, carry);
-    if (value) _sr &= ~flagZ;
-    setFlag(flagN, value & 0x80u);
-    return static_cast<uint8_t>(value);
+    setFlag(flagV, ((difference & ~result) >> 7) & 1u);
+    if (result & 0xffu) _sr &= ~flagZ;
+    setFlag(flagN, result & 0x80u);
+    return static_cast<uint8_t>(result);
 }
 
 // type: 0 AS, 1 LS, 2 ROX, 3 RO
@@ -320,6 +303,9 @@ uint32_t Cpu::shift(int type, bool left, uint32_t value, int count, int size) {
                 carry = value & 1;
                 value = (value >> 1) | (value & msb);
             }
+            // SingleStepTests: C and X are clear when the count exceeds the
+            // operand size (the last bit shifted out is the sign otherwise).
+            if (count > bits) carry = false;
         }
         if (count) setFlag(flagX, carry);
         break;
@@ -367,7 +353,6 @@ uint32_t Cpu::shift(int type, bool left, uint32_t value, int count, int size) {
         }
         break;
     }
-    (void)bits;
     setFlag(flagC, carry);
     setFlag(flagV, overflow);
     setNz(value, size);
@@ -398,10 +383,14 @@ void Cpu::addressErrorException(const AddressError &error) {
     _traceAfter = false;
     const uint16_t functionCode = static_cast<uint16_t>((oldSr & srSupervisor ? 4 : 0) | (error.instruction ? 2 : 1));
     const uint16_t accessInfo =
-        static_cast<uint16_t>((_opcode & 0xffe0u) | (error.write ? 0 : 0x10) | (error.instruction ? 0 : 0x08) |
+        static_cast<uint16_t>((_opcode & 0xffe0u) | (error.write ? 0 : 0x10) | (error.instruction ? 0x08 : 0) |
                               functionCode);
+    // The pushed PC follows the prefetch queue: two bytes before the next
+    // word to fetch for a data access; for a jump to an odd address the
+    // queue was being refilled from target - 4.
+    const uint32_t pushedPc = error.instruction ? error.address - 4 : _pc + static_cast<uint32_t>(error.pcOffset);
     try {
-        push32(_pc);
+        push32(pushedPc);
         push16(oldSr);
         push16(_opcode);
         push32(error.address);
@@ -412,7 +401,7 @@ void Cpu::addressErrorException(const AddressError &error) {
         _runState = CpuRunState::Halted;
     }
     _processingGroup0 = false;
-    _cycles += 8;
+    _cycles += 10;
 }
 
 bool Cpu::takeInterrupt() {
@@ -733,6 +722,22 @@ void Cpu::executeMove(uint16_t opcode) {
     if (destMode == 4) _cycles -= 2; // -(An) destination has no extra time
     const Operand dest = resolve(destMode, destReg, size);
     setLogicFlags(value, size);
+    if (dest.kind == Operand::Memory && (dest.value & 1) && size != Byte) {
+        // Address error on the write. The 68000 has not yet incremented
+        // (An)+; for -(An) it has already prefetched the next word, and a
+        // long write starts with the low word at An - 2.
+        AddressError error{dest.value, true, false};
+        if (destMode == 3) _a[destReg] -= static_cast<uint32_t>(size);
+        else if (destMode == 4) {
+            error.pcOffset = 0;
+            if (size == Long) {
+                _a[destReg] += 2;
+                error.address += 2;
+            }
+        }
+        else if (destMode == 7 && destReg == 1 && source.kind == Operand::Memory) error.pcOffset = -4;
+        throw error;
+    }
     writeOperand(dest, size, value);
 }
 
@@ -755,6 +760,7 @@ void Cpu::executeMovem(uint16_t opcode) {
         else {
             address = resolve(mode, reg, size).value;
         }
+        if ((address & 1) && mode == 3) _a[reg] = address + 2; // as seen at the address error
         for (int i = 0; i < 16; ++i) {
             if (!(mask & (1 << i))) continue;
             const uint32_t value = signExtend(read(address, size), size);
@@ -769,6 +775,8 @@ void Cpu::executeMovem(uint16_t opcode) {
     }
     if (mode == 4) {
         uint32_t address = _a[reg];
+        // A long predecrement store writes the low word first.
+        if ((address & 1) && mask) throw AddressError{address - 2, true, false};
         for (int i = 0; i < 16; ++i) {
             if (!(mask & (1 << i))) continue;
             const int r = 15 - i;
@@ -983,7 +991,7 @@ void Cpu::executeGroup4(uint16_t opcode) {
             return;
         case 2: { // LINK
             const int16_t displacement = static_cast<int16_t>(fetch16());
-            push32(_a[reg]);
+            push32(reg == 7 ? _a[7] - 4 : _a[reg]); // LINK A7 stores the decremented A7
             _a[reg] = _a[7];
             _a[7] += static_cast<uint32_t>(static_cast<int32_t>(displacement));
             return;
@@ -1070,8 +1078,8 @@ void Cpu::executeGroup4(uint16_t opcode) {
             return;
         }
         const uint32_t target = resolve(mode, reg, Long).value;
-        if (sizeBits == 2) push32(_pc);
         if (target & 1) throw AddressError{target, false, true};
+        if (sizeBits == 2) push32(_pc);
         _pc = target;
         _cycles += 4;
         return;
@@ -1165,7 +1173,7 @@ void Cpu::divide(uint16_t opcode, bool isSigned) {
     const Operand operand = resolve(mode, reg, Word);
     const uint32_t divisor = readOperand(operand, Word);
     if (divisor == 0) {
-        _sr &= ~(flagV | flagC);
+        _sr &= ~(flagN | flagZ | flagV | flagC);
         _cycles += 4;
         exception(vectorZeroDivide, _pc);
         return;
@@ -1363,6 +1371,21 @@ void Cpu::executeAddSub(uint16_t opcode, bool isAdd) {
             if (size == Long) _cycles += 4;
         }
         else {
+            // A long -(An) operand is read low word first: an odd An faults
+            // at An - 2 with An decremented by 2 only.
+            if (size == Long) {
+                if (_a[reg] & 1) {
+                    _a[reg] -= 2;
+                    _cycles += 2;
+                    throw AddressError{_a[reg], false, false};
+                }
+                if (_a[reg2] & 1) {
+                    _a[reg] -= 4;
+                    _a[reg2] -= 2;
+                    _cycles += 10; // the predecrement and the two source reads
+                    throw AddressError{_a[reg2], false, false};
+                }
+            }
             const Operand source = resolve(4, reg, size);
             const uint32_t sourceValue = readOperand(source, size);
             const Operand dest = resolve(4, reg2, size);
