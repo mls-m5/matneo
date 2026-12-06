@@ -18,10 +18,16 @@
 // --press    T:KEY presses KEY (a name from keymap.cpp, e.g. Y, Enter, Space) at
 //            T seconds for 0.1 s; may be repeated. --type T:TEXT types letters,
 //            digits and spaces from T on, 0.25 s per key.
+// --ir-peer  run a second Neo (B) in lockstep, its IR port facing A's (docs/infrared.md);
+//            --peer-press / --peer-type script B's keys, --peer-screen FILE.png writes its LCD
+// --ir-log   print every IR byte (A>B / B>A, "lost" when the other side could not receive)
+// --peer-expect-screen FILE.png  exit 1 unless B's LCD at the end equals this PNG
+// --expect-ram TEXT / --peer-expect-ram TEXT  exit 1 unless the text is in A's / B's RAM
 
 #include "debug_trace.h"
 #include "emulator_session.h"
 #include "firmware.h"
+#include "ir_link.h"
 #include "keymap.h"
 #include "png_writer.h"
 
@@ -31,6 +37,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <string>
 
 #ifndef MATNEO_DUMP_DIR
@@ -55,7 +62,14 @@ int main(int argc, char **argv) {
         double time;
         KeyPosition position;
         bool down;
+        int target; // 0 = A, 1 = the IR peer B
     };
+    bool irPeer = false;
+    bool irLog = false;
+    std::string peerScreenPath;
+    std::string peerExpectPath;
+    std::string expectRam;
+    std::string peerExpectRam;
     std::vector<KeyEvent> keyEvents;
     std::vector<uint32_t> breakpoints;
     std::vector<std::pair<uint32_t, uint32_t>> memoryDumps;
@@ -65,14 +79,14 @@ int main(int argc, char **argv) {
     const auto parseHex = [](const char *text) {
         return static_cast<uint32_t>(std::strtoul(text[0] == '$' ? text + 1 : text, nullptr, 16));
     };
-    const auto addPress = [&](double time, std::string_view name) {
+    const auto addPress = [&](double time, std::string_view name, int target) {
         const auto position = keymap::positionForName(name);
         if (!position) {
             std::fprintf(stderr, "matneo-check: unknown key '%.*s'\n", static_cast<int>(name.size()), name.data());
             std::exit(2);
         }
-        keyEvents.push_back({time, *position, true});
-        keyEvents.push_back({time + 0.1, *position, false});
+        keyEvents.push_back({time, *position, true, target});
+        keyEvents.push_back({time + 0.1, *position, false, target});
     };
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -92,7 +106,14 @@ int main(int argc, char **argv) {
         }
         else if (arg == "--expect-screen" && hasValue) expectPath = argv[++i];
         else if (arg == "--applet" && hasValue) appletPaths.push_back(argv[++i]);
-        else if ((arg == "--press" || arg == "--type") && hasValue) {
+        else if (arg == "--ir-peer") irPeer = true;
+        else if (arg == "--ir-log") irLog = true;
+        else if (arg == "--peer-screen" && hasValue) peerScreenPath = argv[++i];
+        else if (arg == "--peer-expect-screen" && hasValue) peerExpectPath = argv[++i];
+        else if (arg == "--expect-ram" && hasValue) expectRam = argv[++i];
+        else if (arg == "--peer-expect-ram" && hasValue) peerExpectRam = argv[++i];
+        else if ((arg == "--press" || arg == "--type" || arg == "--peer-press" || arg == "--peer-type") && hasValue) {
+            const int target = arg.rfind("--peer", 0) == 0 ? 1 : 0;
             const std::string value = argv[++i];
             const auto colon = value.find(':');
             if (colon == std::string::npos) {
@@ -101,12 +122,12 @@ int main(int argc, char **argv) {
             }
             double time = std::atof(value.substr(0, colon).c_str());
             const std::string text = value.substr(colon + 1);
-            if (arg == "--press") {
-                addPress(time, text);
+            if (arg == "--press" || arg == "--peer-press") {
+                addPress(time, text, target);
             }
             else {
                 for (char c : text) {
-                    addPress(time, c == ' ' ? std::string_view{"Space"} : std::string_view{&c, 1});
+                    addPress(time, c == ' ' ? std::string_view{"Space"} : std::string_view{&c, 1}, target);
                     time += 0.25;
                 }
             }
@@ -114,13 +135,17 @@ int main(int argc, char **argv) {
         else {
             std::fprintf(stderr, "usage: matneo-check [--dump DIR] [--seconds S] [--trace N] [--log N] [--screen FILE.png]\n"
                                  "  [--expect-screen FILE.png] [--press T:KEY] [--type T:TEXT] [--break ADDR]\n"
-                                 "  [--syscalls] [--messages] [--memory ADDR LEN] [--dump-ram FILE]\n");
+                                 "  [--syscalls] [--messages] [--memory ADDR LEN] [--dump-ram FILE]\n"
+                                 "  [--ir-peer] [--peer-press T:KEY] [--peer-type T:TEXT] [--peer-screen FILE.png]\n"
+                                 "  [--ir-log] [--expect-ram TEXT] [--peer-expect-ram TEXT] [--peer-expect-screen FILE.png]\n");
             return 2;
         }
     }
 
     EmulatorSession session;
     Machine &machine = session.machine();
+    std::unique_ptr<EmulatorSession> peer; // B, when --ir-peer
+    if (irPeer) peer = std::make_unique<EmulatorSession>();
     try {
         auto image = FlashImage::fromBackup(dumpDir);
         for (const auto &path : appletPaths) {
@@ -137,6 +162,7 @@ int main(int argc, char **argv) {
                         applet.versionMajor, applet.versionMinor);
         }
         session.loadFlash(image.data());
+        if (peer) peer->loadFlash(image.data());
     }
     catch (const std::exception &error) {
         std::fprintf(stderr, "matneo-check: %s\n", error.what());
@@ -147,7 +173,17 @@ int main(int argc, char **argv) {
     session.onLog = [&](const std::string &line) {
         if (logged++ < logLimit) std::printf("log: %s\n", line.c_str());
     };
-    session.onInfrared = [](uint8_t value) { std::printf("ir: %02X\n", value); };
+    std::unique_ptr<IrLink> irLink;
+    if (peer) {
+        peer->onLog = session.onLog;
+        peer->reset();
+        irLink = std::make_unique<IrLink>(machine, peer->machine());
+        irLink->onByte = [irLog](int from, uint8_t value, bool delivered) {
+            if (irLog) std::printf("ir %s %02X%s\n", from == 0 ? "A>B" : "B>A", value, delivered ? "" : " lost");
+        };
+    } else {
+        session.onInfrared = [](uint8_t value) { std::printf("ir: %02X\n", value); };
+    }
     session.reset();
 
     DebugTracer tracer{machine};
@@ -166,6 +202,7 @@ int main(int argc, char **argv) {
     bool stoppedAtBreak = false;
 
     double now = 0; // emulated seconds (the system clock changes during boot)
+    double peerNow = 0;
     std::map<uint32_t, uint64_t> pcBlocks; // 256-byte blocks
     while (now < seconds) {
         const uint32_t pc = machine.cpu().pc();
@@ -176,12 +213,23 @@ int main(int argc, char **argv) {
         }
         ++pcBlocks[pc & ~0xffu];
         for (auto &event : keyEvents) {
-            if (event.time >= 0 && now >= event.time) {
+            if (event.target == 0 && event.time >= 0 && now >= event.time) {
                 machine.setKey(event.position.row, event.position.column, event.down);
                 event.time = -1;
             }
         }
         now += static_cast<double>(machine.step()) / machine.dragonBall().systemClock();
+        // B follows A instruction by instruction, so IR bytes arrive within one instruction.
+        while (peer && peerNow < now) {
+            Machine &other = peer->machine();
+            for (auto &event : keyEvents) {
+                if (event.target == 1 && event.time >= 0 && peerNow >= event.time) {
+                    other.setKey(event.position.row, event.position.column, event.down);
+                    event.time = -1;
+                }
+            }
+            peerNow += static_cast<double>(other.step()) / other.dragonBall().systemClock();
+        }
         machine.takeBreak(); // the tracer's request; this loop stops in front of breakpoints itself
         if (machine.cpu().runState() == CpuRunState::Halted) {
             std::printf("CPU halted (double fault) at pc $%06X\n", machine.cpu().pc());
@@ -243,5 +291,42 @@ int main(int argc, char **argv) {
         }
         std::printf("screen matches %s\n", expectPath.c_str());
     }
-    return 0;
+    if (peer) {
+        std::printf("ir link: %llu bytes delivered, %llu lost\n", static_cast<unsigned long long>(irLink->delivered()),
+                    static_cast<unsigned long long>(irLink->lost()));
+        if (!peerScreenPath.empty()) {
+            const auto pixels = peer->lcd().pixels();
+            writeGrayPng(peerScreenPath, Lcd::kWidth * 3, Lcd::kHeight * 3,
+                         lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3));
+            std::printf("peer screen written to %s\n", peerScreenPath.c_str());
+        }
+    }
+    const auto ramContains = [](Machine &target, const std::string &text) {
+        const auto &ram = target.ram();
+        return std::search(ram.begin(), ram.end(), text.begin(), text.end()) != ram.end();
+    };
+    bool ok = true;
+    if (!peerExpectPath.empty()) {
+        bool same = false;
+        if (peer) {
+            const auto pixels = peer->lcd().pixels();
+            const auto actual = encodeGrayPng(Lcd::kWidth * 3, Lcd::kHeight * 3,
+                                              lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3));
+            const auto expected = firmware::readFile(peerExpectPath);
+            same = std::string(expected.begin(), expected.end()) == actual;
+        }
+        std::printf("peer screen %s %s\n", same ? "matches" : "differs from", peerExpectPath.c_str());
+        ok = ok && same;
+    }
+    if (!expectRam.empty()) {
+        const bool found = ramContains(machine, expectRam);
+        std::printf("RAM %s \"%s\"\n", found ? "contains" : "does not contain", expectRam.c_str());
+        ok = ok && found;
+    }
+    if (!peerExpectRam.empty()) {
+        const bool found = peer && ramContains(peer->machine(), peerExpectRam);
+        std::printf("peer RAM %s \"%s\"\n", found ? "contains" : "does not contain", peerExpectRam.c_str());
+        ok = ok && found;
+    }
+    return ok ? 0 : 1;
 }

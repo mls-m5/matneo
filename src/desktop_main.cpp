@@ -12,6 +12,9 @@
 #include "emulator_session.h"
 #include "firmware.h"
 #include "png_writer.h"
+#ifndef __EMSCRIPTEN__
+#include "ir_socket.h"
+#endif
 
 #include <SDL.h>
 
@@ -60,6 +63,8 @@ struct Options {
     bool noState = false; // neither load nor save a state file
     int scale = 3;
     long frames = -1; // >= 0: quit after this many frames (smoke tests)
+    std::string irSocket; // Unix socket path shared with another matneo (docs/infrared.md)
+    bool irLog = false;   // print IR bytes to stderr
 };
 
 void usage() {
@@ -74,6 +79,9 @@ void usage() {
                   (it is overwritten on exit)
   --scale N       initial window scale (default 3)
   --frames N      quit after N frames (for tests, e.g. with SDL_VIDEODRIVER=dummy)
+  --ir-socket PATH  connect the IR port to another matneo using the same path
+                  (the first one listens, the second connects; Linux)
+  --ir-log        print the bytes sent on the IR port to stderr
 
 Host keys (never sent to the Neo):
   Ctrl+Shift+R  reset          Ctrl+Shift+S  screenshot (PNG in the current directory)
@@ -114,6 +122,10 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             options.scale = std::clamp(std::atoi(argv[++i]), 1, 16);
         } else if (arg == "--frames" && hasValue) {
             options.frames = std::atol(argv[++i]);
+        } else if (arg == "--ir-socket" && hasValue) {
+            options.irSocket = argv[++i];
+        } else if (arg == "--ir-log") {
+            options.irLog = true;
         } else {
             return std::nullopt;
         }
@@ -185,7 +197,22 @@ public:
 class App {
 public:
     explicit App(Options options) : _options(std::move(options)) {
-        _session.onInfrared = [](uint8_t byte) { std::fprintf(stderr, "IR: %02x\n", byte); };
+        _session.onInfrared = [this](uint8_t byte) {
+            if (_options.irLog) std::fprintf(stderr, "IR: %02x\n", byte);
+#ifndef __EMSCRIPTEN__
+            if (_ir) {
+                auto &uart = _session.machine().dragonBall();
+                _ir->send(byte, uart.uartBaudRate(1), uart.uartIrda(1));
+            }
+#endif
+        };
+#ifndef __EMSCRIPTEN__
+        if (!_options.irSocket.empty()) {
+            _ir = std::make_unique<IrSocket>(_options.irSocket);
+            std::fprintf(stderr, "matneo: IR socket %s (%s)\n", _options.irSocket.c_str(),
+                         _ir->listening() ? "listening" : "connected");
+        }
+#endif
         _session.onLog = [](const std::string &text) { std::fprintf(stderr, "%s\n", text.c_str()); };
         loadMachine();
         createWindow();
@@ -211,7 +238,7 @@ public:
         const double elapsed = static_cast<double>(now - _lastCounter) / static_cast<double>(SDL_GetPerformanceFrequency());
         _lastCounter = now;
         // Headless frame counting uses a fixed 1/60 s so tests are reproducible.
-        _session.run(_options.frames >= 0 ? 1.0 / 60 : std::clamp(elapsed, 0.0, maxFrameSeconds));
+        runFor(_options.frames >= 0 ? 1.0 / 60 : std::clamp(elapsed, 0.0, maxFrameSeconds));
         draw();
         _sinceSave += _options.frames >= 0 ? 1.0 / 60 : elapsed;
         if (_sinceSave >= autosaveSeconds) {
@@ -223,6 +250,23 @@ public:
     }
 
 private:
+    void runFor(double seconds) {
+#ifndef __EMSCRIPTEN__
+        if (_ir) {
+            // Small slices, so bytes from the other matneo arrive spread out at
+            // their baud rate instead of in one burst per frame.
+            constexpr double slice = 0.001;
+            for (double done = 0; done < seconds; done += slice) {
+                const double step = std::min(slice, seconds - done);
+                _ir->poll(_session.machine().dragonBall(), step);
+                _session.run(step);
+            }
+            return;
+        }
+#endif
+        _session.run(seconds);
+    }
+
     void loadMachine() {
         if (!_options.noState && !_options.fresh && _session.loadState(_options.statePath)) {
             std::fprintf(stderr, "matneo: state loaded from %s\n", _options.statePath.string().c_str());
@@ -431,6 +475,9 @@ private:
     std::unique_ptr<SDL_Texture, TextureDeleter> _texture;
     std::set<SDL_Scancode> _held;
     std::vector<uint8_t> _savedRam;
+#ifndef __EMSCRIPTEN__
+    std::unique_ptr<IrSocket> _ir;
+#endif
     uint64_t _lastCounter = 0;
     double _sinceSave = 0;
     long _frameCount = 0;

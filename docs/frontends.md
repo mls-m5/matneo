@@ -27,6 +27,8 @@ build/matneo --fresh              # start from the firmware files again
 | `--fresh` | ignore the state file at start (it is overwritten on exit) |
 | `--scale N` | initial window size, N × (264 + 16) by N × (65 + 16) |
 | `--frames N` | quit after N frames; each frame is then exactly 1/60 s of emulated time |
+| `--ir-socket PATH` | connects the IR port to another matneo using the same path (Linux; [infrared.md](infrared.md)) |
+| `--ir-log` | prints the bytes sent on the IR port to stderr |
 
 ### Behaviour
 
@@ -65,7 +67,8 @@ build/matneo --fresh              # start from the firmware files again
 | Ctrl+Shift+F | fullscreen on/off (desktop resolution) |
 | Ctrl+Shift+Q | quit (saves) |
 
-- **IR**: bytes the Neo sends on UART 2 are printed to stderr as `IR: xx`.
+- **IR**: with `--ir-log`, bytes the Neo sends on UART 2 are printed to stderr as `IR: xx`.
+  With `--ir-socket`, they go to the other program.
 
 ### Test
 

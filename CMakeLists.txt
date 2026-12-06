@@ -26,6 +26,7 @@ add_library(matneo_core STATIC
     src/firmware.cpp
     src/flash.cpp
     src/inflate.cpp
+    src/ir_link.cpp
     src/keymap.cpp
     src/lcd.cpp
     src/machine.cpp
@@ -58,6 +59,12 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         target_link_libraries(${test_name}_test PRIVATE matneo_core matneo_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
     endforeach()
+    if(UNIX)
+        # IR link between machines, plus the desktop's Unix socket transport.
+        add_executable(ir_link_test test/ir_link_test.cpp src/ir_socket.cpp)
+        target_link_libraries(ir_link_test PRIVATE matneo_core matneo_test_main)
+        add_test(NAME ir_link COMMAND ir_link_test)
+    endif()
     add_executable(editor_core_test test/editor_core_test.cpp)
     target_link_libraries(editor_core_test PRIVATE matneo_editor_host matneo_test_main)
     target_compile_features(editor_core_test PRIVATE cxx_std_20)
@@ -74,6 +81,18 @@ if(NOT EMSCRIPTEN)
         add_test(NAME boot_alphaword COMMAND matneo-check --seconds 16 --press 2:Y --press 3:Enter
             --type "12:hej matneo" --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/boot-alphaword.png")
         set_tests_properties(boot_alphaword PROPERTIES SKIP_RETURN_CODE 77)
+        # Two Neos in lockstep (docs/infrared.md): A types "hello beam" and sends
+        # File 1 with Beamer, B receives it into File 1 and opens it in AlphaWord.
+        add_test(NAME ir_beam COMMAND matneo-check --ir-peer --seconds 50
+            --press 2:Y --press 3:Enter --type "12:hello beam" --press 16:Applets --press 17:Down --press 18:Down
+            --press 19:Down --press 20:Enter --press 21:Enter --press 22:Enter --press 25:Send
+            --peer-press 2:Y --peer-press 3:Enter --peer-press 14:Applets --peer-press 15:Down --peer-press 16:Down
+            --peer-press 17:Down --peer-press 18:Enter --peer-press 19:Down --peer-press 20:Enter
+            --peer-press 33:Enter --peer-press 38:Esc --peer-press 40:Applets --peer-press 41:Up --peer-press 42:Up
+            --peer-press 43:Up --peer-press 44:Enter
+            --peer-expect-ram "hello beam"
+            --peer-expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/ir-beam-received.png")
+        set_tests_properties(ir_beam PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
 
@@ -124,7 +143,7 @@ endif()
 # The native frontend (docs/frontends.md).
 if(MATNEO_BUILD_GUI AND NOT EMSCRIPTEN)
     find_package(SDL2 REQUIRED)
-    add_executable(matneo src/desktop_main.cpp)
+    add_executable(matneo src/desktop_main.cpp src/ir_socket.cpp)
     target_link_libraries(matneo PRIVATE matneo_core SDL2::SDL2)
     target_compile_definitions(matneo PRIVATE MATNEO_DUMP_DIR="${MATNEO_DUMP_DIR}")
     if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

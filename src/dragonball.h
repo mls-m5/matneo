@@ -104,6 +104,11 @@ enum Register : uint16_t {
     USTCNT2 = 0x910,
     URX2 = 0x914,
     UTX2 = 0x916,
+    UBAUD2 = 0x912,
+    UMISC2 = 0x918,
+    NIPR1 = 0x90a,
+    NIPR2 = 0x91a,
+    HMARK = 0x91c,
     RTCTIME = 0xb00,
     RTCALRM = 0xb04,
     WATCHDOG = 0xb0a,
@@ -146,7 +151,8 @@ public:
     std::function<void(int port, uint8_t value, uint8_t direction)> onPortOutput;
     // Level of the input pins of a port (1 = high). Default: all high.
     std::function<uint8_t(int port)> portInput;
-    // Bytes the CPU sends on UART 1 and 2 (the IR port is one of them).
+    // A byte has left UART 1 or 2 (0 or 1; UART 2 is the IR port): called when
+    // its stop bit is done, so bytes come at the programmed baud rate.
     std::function<void(int uart, uint8_t value)> onUartTransmit;
     // Trace of register accesses that are not implemented (for the logs).
     std::function<void(uint16_t offset, bool write, uint32_t value, int size)> onUnhandled;
@@ -191,9 +197,18 @@ public:
     uint8_t portDirection(int port) const { return _registers[portOffset(port)]; }
 
     // Bytes received on a UART (from the IR side or a test). The FIFO holds
-    // 12 bytes on UART 1 and 64 on UART 2; more is an overrun.
+    // 12 bytes on UART 1 and 64 on UART 2; more is an overrun. Ignored while the
+    // receiver is off (UEN or RXEN clear).
     void receiveUart(int uart, uint8_t value);
     size_t uartReceivePending(int uart) const { return _uartReceive[uart & 1].size(); }
+    size_t uartTransmitPending(int uart) const;
+    bool uartReceiverOn(int uart) const;
+    // Bit rate from UBAUD/NIPR and the system clock (MC68VZ328UM 14.3.3).
+    double uartBaudRate(int uart) const;
+    // System clocks one character takes: start, 7/8 data, parity, 1/2 stop bits.
+    int64_t uartCharacterCycles(int uart) const;
+    // True when UMISC selects IrDA (IRDAEN).
+    bool uartIrda(int uart) const;
 
 private:
     static uint16_t portOffset(int port);
@@ -219,6 +234,12 @@ private:
     void updateClock();
     void tickTimer(int index, int cycles);
     void tickRtc();
+    void tickUart(int uart, int cycles);
+    uint16_t uartBase(int uart) const { return static_cast<uint16_t>(uart ? dragonball::USTCNT2 : dragonball::USTCNT1); }
+    size_t uartTransmitCapacity(int uart) const { return uart ? 64 : 8; }
+    bool uartTransmitHalf(int uart) const;
+    bool uartReceiveHalf(int uart) const;
+    bool uartOldData(int uart) const;
     bool isKnown(uint16_t offset) const;
 
     std::array<uint8_t, 0x1000> _registers{};
@@ -234,6 +255,15 @@ private:
     uint32_t _rtcSubsecond = 0; // CLK32 ticks within the current second
     std::array<std::deque<uint8_t>, 2> _uartReceive{};
     std::array<uint8_t, 2> _uartLastReceived{};
+    struct UartTransmitter {
+        std::deque<uint8_t> fifo;
+        bool shifting = false;  // a character is in the shift register
+        uint8_t byte = 0;
+        int64_t remaining = 0;  // system clocks until its stop bit is done
+    };
+    std::array<UartTransmitter, 2> _uartTransmit{};
+    std::array<int64_t, 2> _uartIdleCycles{}; // since the last received character
+    std::array<bool, 2> _uartOverrun{};
 };
 
 } // namespace matneo

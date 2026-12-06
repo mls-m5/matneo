@@ -2,6 +2,7 @@
 #include "machine.h"
 #include "mls-unit-test/unittest.h"
 
+#include <cmath>
 #include <initializer_list>
 #include <vector>
 
@@ -113,6 +114,8 @@ TEST_CASE("UART 2 (IR) receive FIFO and transmit callback") {
     db.write16(dragonball::IMR, 0x00ff);
     db.write16(dragonball::IMR + 2, 0xefff); // unmask UART 2
     db.write8(dragonball::UTX2 + 1, 0x55);
+    EXPECT_EQ(sent.size(), 0u); // still being shifted out
+    db.tick(static_cast<int>(db.uartCharacterCycles(1)));
     EXPECT_EQ(sent.size(), 1u);
     EXPECT_EQ(db.interruptLevel(), 0);
     db.receiveUart(1, 0xc0);
@@ -122,6 +125,70 @@ TEST_CASE("UART 2 (IR) receive FIFO and transmit callback") {
     EXPECT_EQ((db.read16(dragonball::URX2) & 0x20ff), 0x2001);
     EXPECT_EQ((db.read16(dragonball::URX2) & 0x2000), 0);
     EXPECT_EQ(db.interruptLevel(), 0);
+}
+
+TEST_CASE("UART baud rate from UBAUD and NIPR as the Neo OS programs them") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    db.write16(dragonball::USTCNT2, 0xe100); // 8 bits, 1 stop: 10 bits per character
+    db.write16(dragonball::UBAUD2, 0x0326);  // divide 8, prescaler 65 - 38 = 27
+    const double clock = db.systemClock();
+    EXPECT_TRUE(std::abs(db.uartBaudRate(1) - clock / 8 / 27 / 16) <= 0.5); // 9596 at 33.16 MHz
+    db.write16(dragonball::UBAUD2, 0x0126); // divide 2
+    EXPECT_TRUE(std::abs(db.uartBaudRate(1) - clock / 2 / 27 / 16) <= 0.5); // 38382
+    EXPECT_TRUE(std::abs(static_cast<double>(db.uartCharacterCycles(1)) - (clock / (clock / 2 / 27 / 16) * 10)) <= 2.0);
+    db.write16(dragonball::NIPR2, 0x8420); // non-integer: 32 x (1 + 32/256) = 36
+    EXPECT_TRUE(std::abs(db.uartBaudRate(1) - (clock / 36 / 2 / 16)) <= 1.0);
+}
+
+TEST_CASE("UART transmit FIFO drains at the baud rate with status bits and interrupts") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    std::vector<uint8_t> sent;
+    db.onUartTransmit = [&](int uart, uint8_t value) {
+        if (uart == 1) sent.push_back(value);
+    };
+    db.write16(dragonball::UBAUD2, 0x0126);
+    db.write16(dragonball::IMR, 0x00ff);
+    db.write16(dragonball::IMR + 2, 0xefff);
+    db.write16(dragonball::USTCNT2, 0xe104); // TX empty interrupt
+    EXPECT_EQ(db.interruptLevel(), 5);       // empty FIFO: interrupt at once
+    EXPECT_EQ((db.read16(dragonball::UTX2) & 0xe400), 0xe000); // EMPTY, HALF, AVAIL, not BUSY
+    for (uint8_t i = 0; i < 70; ++i) db.write8(dragonball::UTX2 + 1, i); // 6 too many: ignored
+    EXPECT_EQ(db.uartTransmitPending(1), 64u);
+    EXPECT_EQ(db.interruptLevel(), 0);
+    EXPECT_EQ((db.read16(dragonball::UTX2) & 0xe400), 0x0400); // full and busy
+    const auto character = static_cast<int>(db.uartCharacterCycles(1));
+    db.tick(character * 3 + character / 2);
+    EXPECT_EQ(sent.size(), 3u);
+    EXPECT_EQ((db.read16(dragonball::UTX2) & 0x2000), 0x2000); // room again
+    db.tick(character * 61);
+    EXPECT_EQ(sent.size(), 64u);
+    EXPECT_EQ(sent.back(), 63);
+    EXPECT_EQ(db.interruptLevel(), 5);
+    // Clearing TXEN flushes the FIFO.
+    db.write8(dragonball::UTX2 + 1, 0xaa);
+    db.write16(dragonball::USTCNT2, 0xc104);
+    EXPECT_EQ(db.uartTransmitPending(1), 0u);
+}
+
+TEST_CASE("UART receive: off receiver ignores bytes, OLD DATA after 30 idle bit times") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    db.receiveUart(1, 0x11);
+    EXPECT_EQ(db.uartReceivePending(1), 0u);
+    db.write16(dragonball::UBAUD2, 0x0126);
+    db.write16(dragonball::USTCNT2, 0xc100);
+    db.receiveUart(1, 0x22);
+    EXPECT_EQ(db.uartReceivePending(1), 1u);
+    db.tick(static_cast<int>(db.uartCharacterCycles(1) * 4));
+    EXPECT_EQ((db.read16(dragonball::URX2) & 0x30ff), 0x3022); // DATA READY + OLD DATA
 }
 
 TEST_CASE("PC keys map to Neo matrix positions") {

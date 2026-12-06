@@ -1,5 +1,6 @@
 #include "dragonball.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace matneo {
@@ -236,22 +237,33 @@ void DragonBall::readSpecial(uint16_t offset) {
         auto &fifo = _uartReceive[uart];
         const size_t capacity = uart ? 64 : 12;
         uint8_t status = 0;
-        if (!fifo.empty()) status |= 0x20; // DATA READY
-        if (fifo.size() >= capacity / 2) status |= 0x40;
-        if (fifo.size() >= capacity) status |= 0x80;
+        if (fifo.size() >= capacity) status |= 0x80;  // FIFO FULL
+        if (uartReceiveHalf(uart)) status |= 0x40;    // FIFO HALF
+        if (!fifo.empty()) status |= 0x20;            // DATA READY
+        if (uartOldData(uart)) status |= 0x10;        // OLD DATA
+        if (_uartOverrun[uart]) status |= 0x08;       // OVRUN
         _registers[base] = status;
         _registers[base + 1] = fifo.empty() ? _uartLastReceived[uart] : fifo.front();
         if (offset == base + 1 && !fifo.empty()) {
             _uartLastReceived[uart] = fifo.front();
             fifo.pop_front();
+            _uartOverrun[uart] = false;
             updateInterrupts();
         }
         break;
     }
     case UTX1:
     case UTX2: {
-        const uint16_t base = (offset & 0xff0) == 0x900 ? UTX1 : UTX2;
-        _registers[base] = 0xe0; // FIFO empty, half, transmit available
+        const int uart = (offset & 0xff0) == 0x900 ? 0 : 1;
+        const uint16_t base = uart ? UTX2 : UTX1;
+        const auto &tx = _uartTransmit[uart];
+        uint8_t status = _registers[base] & 0x18; // SEND BREAK, NOCTS as written
+        if (tx.fifo.empty()) status |= 0x80;                                  // FIFO EMPTY
+        if (uartTransmitHalf(uart)) status |= 0x40;                            // FIFO HALF
+        if (tx.fifo.size() < uartTransmitCapacity(uart)) status |= 0x20;       // TX AVAIL
+        if (tx.shifting || !tx.fifo.empty()) status |= 0x04;                   // BUSY
+        status |= 0x02;                                                        // CTS STAT: asserted
+        _registers[base] = status;
         break;
     }
     default:
@@ -294,10 +306,21 @@ bool DragonBall::writeSpecial8(uint16_t offset, uint8_t value) {
     case IVR:
         _registers[IVR] = value & 0xf8;
         return true;
-    case UTX1 + 1:
-    case UTX2 + 1:
-        if (onUartTransmit) onUartTransmit(offset == UTX1 + 1 ? 0 : 1, value);
+    case UTX1:
+    case UTX2:
+        _registers[offset] = value & 0x18; // SEND BREAK, NOCTS; the rest is status
         return true;
+    case UTX1 + 1:
+    case UTX2 + 1: {
+        // Into the transmit FIFO; ignored while it is full or the transmitter is off.
+        const int uart = offset == UTX1 + 1 ? 0 : 1;
+        const uint16_t control = get16(uartBase(uart));
+        auto &tx = _uartTransmit[uart];
+        if ((control & 0xa000) == 0xa000 && tx.fifo.size() < uartTransmitCapacity(uart)) tx.fifo.push_back(value);
+        _registers[offset] = value;
+        updateInterrupts();
+        return true;
+    }
     default:
         return false;
     }
@@ -335,7 +358,8 @@ bool DragonBall::writeSpecial16(uint16_t offset, uint16_t value) {
         return true;
     case UTX1:
     case UTX2:
-        if (onUartTransmit) onUartTransmit(offset == UTX1 ? 0 : 1, static_cast<uint8_t>(value));
+        writeSpecial8(offset, static_cast<uint8_t>(value >> 8));
+        writeSpecial8(static_cast<uint16_t>(offset + 1), static_cast<uint8_t>(value));
         return true;
     case PLLFSR:
         if (get16(PLLFSR) & 0x4000) return true; // PROT: frequency locked
@@ -449,18 +473,27 @@ void DragonBall::updateInterrupts() {
     if (rtcStatus & 0xff00) _pending |= 1u << irqRealTime;
     else _pending &= ~(1u << irqRealTime);
 
-    // UARTs: the transmit FIFO is always empty (bytes leave at once).
+    // UARTs (USTCNT: UEN 15, RXEN 14, TXEN 13; interrupt enables ODEN 7,
+    // RXFE 5, RXHE 4, RXRE 3, TXEE 2, TXHE 1, TXAE 0).
     for (int uart = 0; uart < 2; ++uart) {
-        const uint16_t control = get16(static_cast<uint16_t>(uart ? USTCNT2 : USTCNT1));
+        const uint16_t control = get16(uartBase(uart));
+        auto &tx = _uartTransmit[uart];
+        // Clearing TXEN (or UEN) flushes the FIFO; a character being sent is finished.
+        if ((control & 0xa000) != 0xa000) tx.fifo.clear();
         const size_t pending = _uartReceive[uart].size();
         const size_t capacity = uart ? 64 : 12;
         bool active = false;
         if (control & 0x8000) {
-            if ((control & 0x4000) && (((control & 0x0008) && pending) || ((control & 0x0010) && pending >= capacity / 2) ||
-                                       ((control & 0x0020) && pending >= capacity))) {
+            if ((control & 0x4000) && (((control & 0x0008) && pending) || ((control & 0x0010) && uartReceiveHalf(uart)) ||
+                                       ((control & 0x0020) && pending >= capacity) ||
+                                       ((control & 0x0080) && uartOldData(uart)))) {
                 active = true;
             }
-            if ((control & 0x2000) && (control & 0x0007)) active = true;
+            if ((control & 0x2000) && (((control & 0x0004) && tx.fifo.empty()) ||
+                                       ((control & 0x0002) && uartTransmitHalf(uart)) ||
+                                       ((control & 0x0001) && tx.fifo.size() < uartTransmitCapacity(uart)))) {
+                active = true;
+            }
         }
         const uint32_t bit = 1u << (uart ? irqUart2 : irqUart1);
         if (active) _pending |= bit;
@@ -572,6 +605,8 @@ void DragonBall::tickRtc() {
 }
 
 void DragonBall::tick(int cycles) {
+    tickUart(0, cycles);
+    tickUart(1, cycles);
     const uint16_t status = static_cast<uint16_t>(get16(TSTAT1) ^ (get16(TSTAT2) << 1));
     tickTimer(0, cycles);
     tickTimer(1, cycles);
@@ -610,9 +645,96 @@ void DragonBall::tick(int cycles) {
 
 void DragonBall::receiveUart(int uart, uint8_t value) {
     uart &= 1;
+    if (!uartReceiverOn(uart)) return;
     auto &fifo = _uartReceive[uart];
     if (fifo.size() < (uart ? 64u : 12u)) fifo.push_back(value);
+    else _uartOverrun[uart] = true;
+    _uartIdleCycles[uart] = 0;
     updateInterrupts();
+}
+
+bool DragonBall::uartReceiverOn(int uart) const {
+    return (get16(uartBase(uart & 1)) & 0xc000) == 0xc000;
+}
+
+size_t DragonBall::uartTransmitPending(int uart) const {
+    const auto &tx = _uartTransmit[uart & 1];
+    return tx.fifo.size() + (tx.shifting ? 1 : 0);
+}
+
+bool DragonBall::uartIrda(int uart) const {
+    return get16(static_cast<uint16_t>(uart ? UMISC2 : UMISC1)) & 0x0020;
+}
+
+double DragonBall::uartBaudRate(int uart) const {
+    // UBAUD: BAUD SRC 11 (UCLK pin, not modelled), DIVIDE 10..8 (2^n),
+    // PRESCALER 7..0 (divide by 65 - PRESCALER). NIPR: PRESEL 15 selects the
+    // non-integer prescaler instead: 2^(SELECT + 1) x (1 + STEP / 256).
+    const uint16_t baud = get16(static_cast<uint16_t>(uart ? UBAUD2 : UBAUD1));
+    const uint16_t nipr = get16(static_cast<uint16_t>(uart ? NIPR2 : NIPR1));
+    double prescale;
+    if (nipr & 0x8000) {
+        const int select = (nipr >> 8) & 7;
+        prescale = static_cast<double>(2 << select) * (1.0 + (nipr & 0xff) / 256.0);
+    } else {
+        prescale = 65.0 - (baud & 0xff);
+        if (prescale < 1) prescale = 1;
+    }
+    const double divide = static_cast<double>(1 << ((baud >> 8) & 7));
+    return static_cast<double>(_systemClock) / prescale / divide / 16.0;
+}
+
+int64_t DragonBall::uartCharacterCycles(int uart) const {
+    const uint16_t control = get16(uartBase(uart));
+    int bits = 1 + ((control & 0x0100) ? 8 : 7) + ((control & 0x0800) ? 1 : 0) + ((control & 0x0200) ? 2 : 1);
+    const double bitCycles = static_cast<double>(_systemClock) / uartBaudRate(uart);
+    return static_cast<int64_t>(bitCycles * bits + 0.5);
+}
+
+bool DragonBall::uartTransmitHalf(int uart) const {
+    const size_t used = _uartTransmit[uart].fifo.size();
+    if (uart == 0) return used < 4; // UART 1: fewer than 4 bytes left
+    const int level = (get16(HMARK) >> 8) & 0xf;  // UART 2: empty slots >= 4 x level
+    return level != 0 && uartTransmitCapacity(1) - used >= static_cast<size_t>(4 * level);
+}
+
+bool DragonBall::uartReceiveHalf(int uart) const {
+    const size_t used = _uartReceive[uart].size();
+    if (uart == 0) return used >= 8; // UART 1: no more than 4 empty slots
+    const int level = get16(HMARK) & 0xf; // UART 2: bytes received >= 4 x level
+    return level != 0 && used >= static_cast<size_t>(4 * level);
+}
+
+bool DragonBall::uartOldData(int uart) const {
+    // Data waiting and the line idle for more than 30 bit times.
+    if (_uartReceive[uart].empty()) return false;
+    const double bitCycles = static_cast<double>(_systemClock) / uartBaudRate(uart);
+    return static_cast<double>(_uartIdleCycles[uart]) > 30 * bitCycles;
+}
+
+void DragonBall::tickUart(int uart, int cycles) {
+    auto &tx = _uartTransmit[uart];
+    const bool wasOld = uartOldData(uart);
+    _uartIdleCycles[uart] += cycles;
+    bool changed = wasOld != uartOldData(uart);
+    int64_t left = cycles;
+    while (left > 0 && (tx.shifting || !tx.fifo.empty())) {
+        if (!tx.shifting) {
+            tx.byte = tx.fifo.front();
+            tx.fifo.pop_front();
+            tx.shifting = true;
+            tx.remaining = uartCharacterCycles(uart);
+            changed = true;
+        }
+        const int64_t step = std::min(left, tx.remaining);
+        tx.remaining -= step;
+        left -= step;
+        if (tx.remaining <= 0) {
+            tx.shifting = false;
+            if (onUartTransmit) onUartTransmit(uart, tx.byte);
+        }
+    }
+    if (changed) updateInterrupts();
 }
 
 } // namespace matneo
