@@ -39,3 +39,18 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
     endforeach()
 endif()
+
+# SingleStepTests runner for the 68000 core (docs/cpu.md).
+if(NOT EMSCRIPTEN)
+    add_executable(matneo-cputest src/cputest_main.cpp src/singlestep.cpp)
+    target_link_libraries(matneo-cputest PRIVATE matneo_core)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(matneo-cputest PRIVATE -Wall -Wextra)
+    endif()
+    if(BUILD_TESTING)
+        # Skipped (exit code 77) when the test directory is missing.
+        add_test(NAME cpu_singlestep COMMAND matneo-cputest "${MATNEO_CPU_TEST_DIR}"
+            --expect "${CMAKE_CURRENT_SOURCE_DIR}/test/cpu_singlestep_expected.txt")
+        set_tests_properties(cpu_singlestep PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+endif()

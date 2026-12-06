@@ -181,6 +181,7 @@ private:
         uint32_t address;
         bool write;
         bool instruction;
+        int pcOffset = -2; // pushed PC relative to _pc (data accesses)
     };
 
     // Bus access with cycle counting and address error checks.
