@@ -47,6 +47,10 @@ public:
     // Waits up to `timeout` emulated seconds for the device to connect (D+ pull-up).
     bool waitForConnect(double timeout);
     bool waitForDisconnect(double timeout);
+    // After plugging in: waits for the device's own connect. If the D+ pull-up
+    // is still on from an earlier session, first waits (up to `settle` seconds)
+    // for the firmware to re-initialize the controller, which drops it.
+    bool waitForFreshConnect(double timeout, double settle = 3);
     // Bus reset, then the standard enumeration: device descriptor, SET_ADDRESS,
     // configuration descriptor, SET_CONFIGURATION 1.
     std::optional<UsbDeviceInfo> enumerate();
@@ -59,6 +63,9 @@ public:
     // One IN transaction on an interrupt or bulk endpoint, retried while NAKed
     // up to `timeout` seconds: one packet, or nullopt.
     std::optional<std::vector<uint8_t>> inPacket(int endpoint, double timeout);
+    // A single IN token without waiting (for polling from a frame loop):
+    // the packet, or nullopt on NAK or STALL.
+    std::optional<std::vector<uint8_t>> tryIn(int endpoint);
     // Bulk IN: packets until a short one or `length` bytes or the timeout.
     std::vector<uint8_t> bulkIn(int endpoint, size_t length, uint16_t maxPacket, double timeout);
     // Bulk OUT in packets of `maxPacket`; false on timeout or STALL.

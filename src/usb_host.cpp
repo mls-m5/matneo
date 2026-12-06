@@ -33,6 +33,11 @@ bool UsbHost::waitForConnect(double timeout) {
     return _chip.connected();
 }
 
+bool UsbHost::waitForFreshConnect(double timeout, double settle) {
+    if (_chip.connected()) waitForDisconnect(settle);
+    return waitForConnect(timeout);
+}
+
 bool UsbHost::waitForDisconnect(double timeout) {
     for (double t = 0; t < timeout; t += 0.001) {
         if (!_chip.connected()) return true;
@@ -194,6 +199,11 @@ std::optional<std::vector<uint8_t>> UsbHost::inPacket(int endpoint, double timeo
         if (handshake == Isp1763::Handshake::Stall || waited > timeout) return std::nullopt;
         wait(retryInterval);
     }
+}
+
+std::optional<std::vector<uint8_t>> UsbHost::tryIn(int endpoint) {
+    Isp1763::Handshake handshake{};
+    return _chip.in(endpoint, handshake);
 }
 
 std::vector<uint8_t> UsbHost::bulkIn(int endpoint, size_t length, uint16_t maxPacket, double timeout) {

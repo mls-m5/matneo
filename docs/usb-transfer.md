@@ -47,18 +47,38 @@ Existing host tools for this:
 - NEO Manager (Windows/macOS, the original tool, in the backup as zip files).
 - [ioma8/neo-re](https://github.com/ioma8/neo-re) `alpha-cli` (Rust).
 
-Characters outside the Neo's character set are the only limitation: å, ä and
-ö exist in the Neo's font (the Swedish/Danish font applets in the backup) but
-how they are encoded in AlphaWord files still has to be checked.
+Characters outside the Neo's character set are the only limitation. å, ä and
+ö are fine: the Neo's files use Windows-1252 in the upper half, and a UTF-8
+file with "åäö" imported in direct mode shows as åäö in AlphaWord and comes
+back unchanged on export (tested in the emulator, `usb_import_export`).
+
+## Moving files with another keyboard layout (short answer)
+
+- **Direct mode** does not involve the keyboard layout at all. Use NEO Manager,
+  neotools, `matneo-usb` with a real Neo, or Ctrl+Shift+E / Ctrl+Shift+I in
+  matneo. Text comes out as UTF-8 files, and å, ä and ö survive both ways.
+- **Keyboard mode (Send)** depends on the layout of the computer that receives
+  the key presses. In the emulator, Send is captured below the layout: matneo
+  decodes the Neo's HID reports with the US layout the Neo's firmware assumes.
+  So Send capture in matneo also gives the right ASCII text whatever your PC's
+  layout is. Only characters the Neo cannot type on a US keyboard (å, ä, ö)
+  are missing.
+
 
 ## In matneo
 
-Planned (roadmap U2/U3):
+- **U2 (done)**: the emulated Neo has an emulated USB cable
+  ([usb.md](usb.md)). From the desktop program:
 
-- **U2**: emulate the ISP1763A USB controller far enough that the emulated Neo
-  can be "plugged in", first logging what the firmware does, then answering the
-  direct-mode protocol from a host-side endpoint inside the emulator (file
-  export from the emulator without any USB hardware).
+| Keys | What happens |
+|---|---|
+| Ctrl+Shift+U | Plugs the cable in or out. While it is in (keyboard mode), press **Send** on the Neo: the text it types is saved as `matneo-send-YYYYMMDD-HHMMSS.txt` (UTF-8) once it has been quiet for 2 s, and the path is printed. |
+| Ctrl+Shift+E | Plugs in, switches to direct mode and writes every AlphaWord file (and matneo Edit's, applet `FF71`) as `alphaword-N-File N.txt` into a new `matneo-export-YYYYMMDD-HHMMSS/` folder (`--export-dir DIR`, default `.`). Then it restarts the Neo into keyboard mode and unplugs. |
+| Ctrl+Shift+I | The same session, writing each `--import-file N=FILE` (UTF-8) into AlphaWord file N. |
+
+  `matneo-check` has the same as options: `--usb-export DIR`,
+  `--usb-import N=FILE`, `--usb-keyboard S` with `--press T:Send`; see
+  [usb.md](usb.md#matneo-check-options).
 - **U3**: `matneo-usb`, a small Linux tool (usbfs, no libusb needed) that talks
   direct mode to a real Neo. Written (`src/usb_main.cpp`,
   `src/usbfs_transport.cpp`, protocol in `src/neo_protocol.cpp`, tested

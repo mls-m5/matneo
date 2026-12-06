@@ -29,6 +29,9 @@ build/matneo --fresh              # start from the firmware files again
 | `--frames N` | quit after N frames; each frame is then exactly 1/60 s of emulated time |
 | `--ir-socket PATH` | connects the IR port to another matneo using the same path (Linux; [infrared.md](infrared.md)) |
 | `--ir-log` | prints the bytes sent on the IR port to stderr |
+| `--import-file N=FILE` | a UTF-8 text file for AlphaWord file N, sent with Ctrl+Shift+I (repeatable) |
+| `--export-dir DIR` | where Ctrl+Shift+E creates its `matneo-export-*` folder |
+| `--press T:KEY`, `--type T:TEXT`, `--host T:LETTER` | test script with `--frames`: Neo keys and host commands (Ctrl+Shift+LETTER) at T emulated seconds |
 
 ### Behaviour
 
@@ -66,6 +69,18 @@ build/matneo --fresh              # start from the firmware files again
 | Ctrl+Shift+S | screenshot `matneo-YYYYMMDD-HHMMSS.png` (3×, grey) in the current directory |
 | Ctrl+Shift+F | fullscreen on/off (desktop resolution) |
 | Ctrl+Shift+Q | quit (saves) |
+| Ctrl+Shift+U | plug the USB cable in or out; in keyboard mode the Neo's **Send** text is saved as `matneo-send-*.txt` |
+| Ctrl+Shift+E | export every AlphaWord and matneo Edit file over USB to `matneo-export-*/` (`--export-dir`) |
+| Ctrl+Shift+I | import the `--import-file N=FILE` files into AlphaWord over USB |
+
+- **USB**: details in [usb.md](usb.md#from-the-frontends) and
+  [usb-transfer.md](usb-transfer.md).
+  - Send capture runs inside the frame loop: one interrupt IN poll per emulated millisecond.
+  - Export and import are a complete NEO Manager session lasting about 3 emulated seconds.
+    The window keeps redrawing and handling events meanwhile, and closing it cancels the
+    session.
+  - The test options `--press T:KEY`, `--type T:TEXT` and `--host T:LETTER` script a
+    headless run (`desktop_usb` test).
 
 - **IR**: with `--ir-log`, bytes the Neo sends on UART 2 are printed to stderr as `IR: xx`.
   With `--ir-socket`, they go to the other program.
