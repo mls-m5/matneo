@@ -2,6 +2,7 @@
 
 #include "keymap.h"
 
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 
@@ -47,10 +48,27 @@ private:
 // USB controller placeholder: reads as zero (no chip ID, nothing connected).
 class EmulatorSession::UsbPort final : public IDevice {
 public:
-    uint8_t read8(uint32_t) override { return 0; }
-    uint16_t read16(uint32_t) override { return 0; }
-    void write8(uint32_t, uint8_t) override {}
-    void write16(uint32_t, uint16_t) override {}
+    std::function<void(const std::string &)> log;
+    uint8_t read8(uint32_t offset) override {
+        note("read8", offset, 0);
+        return 0;
+    }
+    uint16_t read16(uint32_t offset) override {
+        note("read16", offset, 0);
+        return 0;
+    }
+    void write8(uint32_t offset, uint8_t value) override { note("write8", offset, value); }
+    void write16(uint32_t offset, uint16_t value) override { note("write16", offset, value); }
+
+private:
+    void note(const char *what, uint32_t offset, uint32_t value) {
+        if (!log || _logged >= 100) return;
+        ++_logged;
+        char text[64];
+        std::snprintf(text, sizeof text, "USB %s $%02X = $%04X", what, offset, value);
+        log(text);
+    }
+    int _logged = 0;
 };
 
 EmulatorSession::EmulatorSession()
@@ -63,6 +81,9 @@ EmulatorSession::EmulatorSession()
     _machine.attach(machine::Device::LcdRight, _lcdRight.get());
     _machine.attach(machine::Device::Usb, _usb.get());
     _machine.onLog = [this](const std::string &line) {
+        if (onLog) onLog(line);
+    };
+    _usb->log = [this](const std::string &line) {
         if (onLog) onLog(line);
     };
     _machine.dragonBall().onUartTransmit = [this](int uart, uint8_t value) {
