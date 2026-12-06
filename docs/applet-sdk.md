@@ -41,7 +41,7 @@ The ctest `applet_hello` does exactly this and compares the screen with
 #include <neo/applet.h>
 #include <neo/syscalls.h>
 
-NEO_APPLET(0xA1F0, "Hello matneo", "matneo SDK example", 1, 0);   /* id, name, info, version */
+NEO_APPLET(0xFF70, "Hello matneo", "matneo SDK example", 1, 0);   /* id, name, info, version */
 
 void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
     *status = 0;
@@ -56,15 +56,20 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
   it is opened, `MSG_CHAR` per typed character, `MSG_KEY`, `MSG_KILLFOCUS`);
   `ProcessMessage` writes a reply (normally 0) to `*status` and returns. The
   applet is left with the Applets key.
-- With the system font the screen shows 4 text rows of about 40 columns;
-  rows and columns are one-based.
+- With the system font the screen shows 4 text rows of 42 columns; rows and
+  columns are one-based. See [editor.md](editor.md) for display details.
+- Raw key events: `SetKeyReleaseEvents(1)` makes the OS pass every key press
+  and release as `MSG_KEY` (key code and modifier bits) instead of
+  translating typing keys to `MSG_CHAR`. Writing `NEO_REPLY_LEAVE` (7) to
+  `*status` leaves the applet. Both are used by matneo Edit.
 - Globals, initialized data, pointer tables and string constants work as in
   normal C. There is no libc: the SDK runtime has `memcpy`, `memmove`,
   `memset`, `memcmp` and 32-bit multiply/divide. No 64-bit integer division and
   no floating point (they would need more runtime; the link fails with an
   undefined `__...` symbol).
-- Applet ids: pick one that no installed applet uses (the UK set uses
-  `$A000`-`$A017` and `$AF00`-`$AF75`; the example uses `$A1F0`).
+- Applet ids: use the private range `$FF00`-`$FFFE` from the community
+  registry (betawise `applets/REGISTRY.md`; betawise's own local ids end at
+  `$FF60`). matneo uses `$FF70` (hello) and `$FF71` (matneo Edit).
 
 ## OS services
 
