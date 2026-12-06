@@ -253,10 +253,18 @@ if(NOT EMSCRIPTEN)
         applets/editor/keyboard_layout.c)
     matneo_add_applet(irterm applets/irterm/irterm.c applets/editor/keyboard_layout.c)
     if(MATNEO_APPLET_SDK AND TARGET matneo AND NOT EMSCRIPTEN)
-        # The desktop frontend installs our own applets into the flash.
+        # The desktop frontend installs our own applets (over USB into a saved state).
         target_compile_definitions(matneo PRIVATE
             "MATNEO_OWN_APPLETS=\"${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp\",\"${CMAKE_CURRENT_BINARY_DIR}/irterm.os3kapp\"")
         add_dependencies(matneo editor_applet irterm_applet)
+        if(BUILD_TESTING AND MATNEO_DUMP_DIR)
+            # Our applets reach a saved state over the emulated USB cable (installed, updated, left alone).
+            add_test(NAME desktop_applets COMMAND ${CMAKE_COMMAND} -DMATNEO=$<TARGET_FILE:matneo>
+                -DDUMP=${MATNEO_DUMP_DIR} -DEDITOR=${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp
+                -DIRTERM=${CMAKE_CURRENT_BINARY_DIR}/irterm.os3kapp -DOUT=${CMAKE_CURRENT_BINARY_DIR}/desktop-applets
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_desktop_applets.cmake)
+            set_tests_properties(desktop_applets PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED")
+        endif()
     endif()
     if(MATNEO_APPLET_SDK AND BUILD_TESTING)
         # Boots with hello.os3kapp in the flash, opens it from the applet menu

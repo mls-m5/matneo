@@ -56,6 +56,7 @@ constexpr int lcdHeight = Lcd::height;
 constexpr double maxFrameSeconds = 0.1; // after a stall, do not try to catch up
 constexpr double autosaveSeconds = 10;
 constexpr int border = 8; // LCD pixels of background around the picture
+constexpr double startUpInstallDelay = 3.0; // emulated seconds before applets go in over USB
 
 // Panel colours (ARGB8888): grey-green background, nearly black pixels.
 constexpr uint32_t colourLight = 0xffb4bea0;
@@ -87,7 +88,6 @@ struct Options {
     bool irLog = false;   // print IR bytes to stderr
     std::vector<std::string> applets; // extra applets to install (--applet, and our own by default)
     bool ownApplets = true;
-    bool registerApplets = false; // make the OS register newly installed applets (clears files)
     std::vector<std::pair<int, std::string>> imports; // --import-file N=FILE, sent with Ctrl+Shift+I
     std::string exportDir = ".";                      // --export-dir: where Ctrl+Shift+E writes
     std::vector<std::string> usbInstalls;             // --usb-install FILE, sent with Ctrl+Shift+A
@@ -115,11 +115,10 @@ void usage() {
   --ir-socket PATH  connect the IR port to another matneo using the same path
                   (the first one listens, the second connects; Linux)
   --ir-log        print the bytes sent on the IR port to stderr
-  --applet FILE   install a SmartApplet (.os3kapp) if it is not in the flash yet;
+  --applet FILE   install a SmartApplet (.os3kapp) if it is not in the flash yet
+                  or differs (with a saved state over the emulated USB cable);
                   may be repeated. Our own applets (matneo Edit...) are installed
                   this way by default; --no-own-applets leaves them out.
-  --register-applets  with a saved state: make the OS register newly installed
-                  applets at once (the applets' files are cleared)
   --import-file N=FILE  a UTF-8 text file for AlphaWord file N (1-8), sent over
                   USB with Ctrl+Shift+I; may be repeated
   --export-dir DIR  where Ctrl+Shift+E puts its matneo-export-* folder (default .)
@@ -181,8 +180,6 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             options.applets.push_back(argv[++i]);
         } else if (arg == "--no-own-applets") {
             options.ownApplets = false;
-        } else if (arg == "--register-applets") {
-            options.registerApplets = true;
         } else if (arg == "--import-file" && hasValue) {
             const std::string value = argv[++i];
             const auto equals = value.find('=');
@@ -333,8 +330,11 @@ public:
         _lastCounter = now;
         // Headless frame counting uses a fixed 1/60 s so tests are reproducible.
         runScript();
+        // A saved state's missing applets go in over USB once the OS is up.
+        if (!_startUpInstalls.empty() && _uptime >= startUpInstallDelay) startUpUsbInstall();
         runFor(_options.frames >= 0 ? 1.0 / 60 : std::clamp(elapsed, 0.0, maxFrameSeconds));
         _scriptTime += 1.0 / 60;
+        _uptime += _options.frames >= 0 ? 1.0 / 60 : std::clamp(elapsed, 0.0, maxFrameSeconds);
         draw();
         _sinceSave += _options.frames >= 0 ? 1.0 / 60 : elapsed;
         if (_sinceSave >= autosaveSeconds) {
@@ -577,8 +577,11 @@ private:
         rememberSavedRam();
     }
 
-    // Appends applets that are not in the flash yet (by applet ID). The OS
-    // registers them at the next reset.
+    // Our own applets (and --applet files). On a fresh flash they are appended
+    // directly: the OS registers every applet in the chain at its cold start.
+    // With a saved state the OS is already running, so missing or changed
+    // applets are installed through the emulated USB cable once it has started,
+    // as NEO Manager would (see startUpUsbInstall).
     void installApplets() {
         std::vector<std::string> paths = _options.applets;
 #ifdef MATNEO_OWN_APPLETS
@@ -591,35 +594,60 @@ private:
         auto image = FlashImage::fromData({data.begin(), data.end()});
         bool changed = false;
         for (const auto &path : paths) {
+            const bool explicitApplet =
+                std::find(_options.applets.begin(), _options.applets.end(), path) != _options.applets.end();
             try {
                 const auto applet = firmware::readFile(path);
                 const auto info = firmware::parseApplet(applet);
-                if (!info || image.hasApplet(info->appletId)) continue;
-                image.addApplet(applet);
-                changed = true;
-                std::fprintf(stderr, "matneo: installed %s (%s)\n", info->name.c_str(), path.c_str());
-            } catch (const std::exception &e) {
-                if (std::find(_options.applets.begin(), _options.applets.end(), path) != _options.applets.end()) {
-                    std::fprintf(stderr, "matneo: cannot install %s: %s\n", path.c_str(), e.what());
+                if (!info) throw std::runtime_error("not a SmartApplet image");
+                // The installed copy: same ID and not removed (flags marker $FF).
+                std::optional<firmware::AppletInfo> installed;
+                for (const auto &present : image.applets()) {
+                    if (present.appletId == info->appletId && data[present.address - firmware::flashBase + 0x10] == 0xff) {
+                        installed = present;
+                    }
                 }
+                if (installed) {
+                    const auto begin = data.begin() + (installed->address - firmware::flashBase);
+                    if (installed->romSize == applet.size() && std::equal(applet.begin(), applet.end(), begin)) continue;
+                }
+                if (!_stateLoaded) {
+                    if (installed) continue; // a fresh flash never has ours; leave others alone
+                    image.addApplet(applet);
+                    changed = true;
+                    std::fprintf(stderr, "matneo: installed %s (%s)\n", info->name.c_str(), path.c_str());
+                } else {
+                    _startUpInstalls.push_back({path, installed.has_value()});
+                    std::fprintf(stderr, "matneo: %s %s over USB once the Neo has started\n",
+                                 installed ? "will update" : "will install", info->name.c_str());
+                }
+            } catch (const std::exception &e) {
+                if (explicitApplet) std::fprintf(stderr, "matneo: cannot install %s: %s\n", path.c_str(), e.what());
             }
         }
-        if (!changed) return;
-        _session.flash().load(0, image.data());
-        if (!_stateLoaded) return;
-        if (_options.registerApplets) {
-            // OS 3.14 rebuilds its applet tables at boot when RAM $414 holds
-            // $BDDF (checked at $41707A). That also re-creates the applets'
-            // files, so their texts are lost.
-            auto &ram = _session.machine().ram();
-            ram[0x414] = 0xbd;
-            ram[0x415] = 0xdf;
-            std::fprintf(stderr, "matneo: the OS re-registers all applets now (their files are cleared)\n");
-        }
-        else {
-            std::fprintf(stderr, "matneo: new applets appear after a cold start of the OS: run once with\n"
-                                 "        --register-applets (clears the applets' files) or --fresh (clears the RAM)\n");
-        }
+        if (changed) _session.flash().load(0, image.data());
+    }
+
+    // Runs the pending installs of a saved state through the emulated USB cable
+    // (remove the old version by ID first when an applet changed). Called from
+    // frame() once the Neo has run for a few seconds.
+    void startUpUsbInstall() {
+        const auto installs = std::move(_startUpInstalls);
+        _startUpInstalls.clear();
+        directModeSession("install", [&](NeoProtocol &neo) {
+            for (const auto &install : installs) {
+                const auto image = firmware::readFile(install.path);
+                const auto info = firmware::parseApplet(image);
+                neo.reset();
+                neo.switchApplet(neo::appletSystem);
+                if (install.replace && info) neo.removeApplet(info->appletId);
+                neo.reset();
+                neo.switchApplet(neo::appletSystem);
+                neo.installApplet(image);
+                std::fprintf(stderr, "matneo: %s %s over USB; it is in the Applets menu now\n",
+                             install.replace ? "updated" : "installed", info ? info->name.c_str() : install.path.c_str());
+            }
+        });
     }
 
     void createWindow() {
@@ -849,6 +877,12 @@ private:
     bool _usbBusy = false;      // a blocking USB job runs (nested event handling)
     uint64_t _lastUiCounter = 0;
     double _scriptTime = 0;
+    double _uptime = 0; // emulated seconds since start
+    struct StartUpInstall {
+        std::string path;
+        bool replace; // an older version with the same ID is installed
+    };
+    std::vector<StartUpInstall> _startUpInstalls;
     std::vector<uint8_t> _savedRam;
 #ifndef __EMSCRIPTEN__
     std::unique_ptr<IrSocket> _ir;

@@ -30,8 +30,10 @@ the Applets key):
 | matneo Edit | text editor, 8 files in the OS file system, US and Swedish layouts (å ä ö on the keys right of P and L), Cmd-L switches | [editor.md](editor.md) |
 | IR Terminal | sends and receives arbitrary bytes over the infrared port (IrDA SIR, 9600–115200 baud), text or hex | [ir-terminal.md](ir-terminal.md) |
 
-With a saved state from before an applet existed, start once with
-`--register-applets` (clears the applets' files) or `--fresh` (clears the RAM).
+With a saved state from before an applet existed, or after the applet was rebuilt, the
+desktop program installs it through the emulated USB cable a few seconds after start
+(a changed applet is removed and installed again); the other applets' files are kept
+([frontends.md](frontends.md)).
 
 On a real Neo the `.os3kapp` files in `build/` can be installed with
 [neotools](https://github.com/lykahb/neotools) (`neotools applets install

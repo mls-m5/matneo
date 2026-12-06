@@ -29,6 +29,8 @@ build/matneo --fresh              # start from the firmware files again
 | `--frames N` | quit after N frames; each frame is then exactly 1/60 s of emulated time |
 | `--ir-socket PATH` | connects the IR port to another matneo using the same path (Linux; [infrared.md](infrared.md)) |
 | `--ir-log` | prints the bytes sent on the IR port to stderr |
+| `--applet FILE` | a SmartApplet (`.os3kapp`) to install (repeatable); see "Applets" below |
+| `--no-own-applets` | leaves out our own applets (matneo Edit, IR Terminal), which are installed by default |
 | `--import-file N=FILE` | a UTF-8 text file for AlphaWord file N, sent with Ctrl+Shift+I (repeatable) |
 | `--export-dir DIR` | where Ctrl+Shift+E creates its `matneo-export-*` folder |
 | `--press T:KEY`, `--type T:TEXT`, `--host T:LETTER` | test script with `--frames`: Neo keys and host commands (Ctrl+Shift+LETTER) at T emulated seconds |
@@ -43,6 +45,15 @@ build/matneo --fresh              # start from the firmware files again
     the last save.
   - The file is written as `FILE.tmp` and then renamed, so a crash never leaves a half
     written state.
+- **Applets** (ours and `--applet` files):
+  - On a fresh flash (no state file, or `--fresh`) they are appended to the flash image
+    before boot; the OS registers every applet it finds at boot.
+  - With a saved state the OS does not look for new applets, so a missing one is installed
+    through the emulated USB cable, as NEO Manager does: about 3 s after start the frontend
+    plugs in, switches to direct mode, sends the applet and unplugs (the Neo's screen shows
+    the USB dialogue for a moment). The files of every applet are kept.
+  - An applet whose ID is installed with a different size or contents (a new build, another
+    version) is updated: removed by ID, then installed. An identical one is left alone.
 - **Time**:
   - Each frame emulates the measured time since the previous frame, at most 0.1 s, so a
     stall is not caught up.
@@ -97,6 +108,9 @@ build/matneo --fresh              # start from the firmware files again
 `ctest` runs `desktop_smoke`: `matneo --no-state --frames 120` with `SDL_VIDEODRIVER=dummy`.
 It boots for 2 emulated seconds and quits. It exits with 77 (skipped) when the firmware files
 are missing.
+`desktop_applets` (`cmake/check_desktop_applets.cmake`) saves a state without our applets,
+then checks that they are installed over USB, that a changed IR Terminal is updated and that
+an unchanged one is left alone.
 
 ## Web
 

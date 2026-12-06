@@ -54,7 +54,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <map>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -391,6 +391,9 @@ int main(int argc, char **argv) {
     tracer.refreshApplets();
     for (const auto address : breakpoints) tracer.addBreakpoint(address);
     tracer.onLine = [](const std::string &line) { std::printf("%s\n", line.c_str()); };
+    // The tracer's per-instruction hook costs time; leave it out when it has nothing to do.
+    const bool tracing = traceLength || logSyscalls || logMessages || !breakpoints.empty();
+    if (!tracing) machine.onInstruction = nullptr;
     if (logMessages) {
         for (const auto &applet : tracer.applets()) {
             std::printf("handler $%06X %-24s id $%04X\n", applet.entry, applet.name.c_str(), applet.id);
@@ -400,7 +403,7 @@ int main(int argc, char **argv) {
 
     double now = 0; // emulated seconds (the system clock changes during boot)
     bool usbActive = false; // a USB action runs (its own step loop)
-    std::map<uint32_t, uint64_t> pcBlocks; // 256-byte blocks
+    std::vector<uint64_t> pcBlocks(1 << 16); // instructions per 256-byte block of the 24-bit address space
     double peerNow = 0;
     if (flashLog) {
         session.flash().onOperation = [&](Flash::Operation operation, uint32_t offset, uint32_t size) {
@@ -417,31 +420,28 @@ int main(int argc, char **argv) {
     std::vector<uint8_t> watchValues;
     for (const auto address : watches) watchValues.push_back(machine.peek8(address));
     int breakLogs = 0; // breakpoints hit during a USB action are logged, not stopped at
-    const auto stepAll = [&]() -> bool {
-        ++pcBlocks[machine.cpu().pc() & ~0xffu];
-        for (size_t w = 0; w < watches.size(); ++w) {
-            const uint8_t value = machine.peek8(watches[w]);
-            if (value != watchValues[w]) {
-                std::printf("watch %.4f: $%06X %02X -> %02X (pc $%06X)\n", now, watches[w], watchValues[w], value,
-                            machine.cpu().pc());
-                watchValues[w] = value;
-            }
+    // The scripted events are checked only when the earliest pending one is due
+    // (times of handled events are -1). B's key events have their own time.
+    constexpr double never = std::numeric_limits<double>::infinity();
+    const auto nextEvent = [&](int target) {
+        double next = never;
+        const auto consider = [&](double time) {
+            if (time >= 0) next = std::min(next, time);
+        };
+        for (const auto &event : keyEvents) {
+            if (event.target == target) consider(event.time);
         }
-        if (usbActive && tracer.isBreakpoint(machine.cpu().pc()) && machine.cpu().runState() == CpuRunState::Running &&
-            breakLogs++ < 5000) {
-            const auto r = machine.cpu().registers();
-            if (breakLogs <= 3) {
-                std::printf("break-log at $%06X (%.4f s)\n%s\nstack:\n%s", r.pc, now, formatRegisters(r).c_str(),
-                            formatStack(machine, r.a[7], 24).c_str());
-                if (traceLength) std::printf("last instructions:\n%s", tracer.formatTrace().c_str());
-            } else {
-                // Later hits: one line with d0/a0 and the first stack words.
-                std::printf("break-log at $%06X (%.4f s) #%llu d0 %08X a0 %08X sp:", r.pc, now,
-                            static_cast<unsigned long long>(machine.cpu().instructionCount()), r.d[0], r.a[0]);
-                for (uint32_t i = 0; i < 8; ++i) std::printf(" %08X", machine.peek32(r.a[7] + 4 * i));
-                std::printf("\n");
-            }
+        if (target == 0) {
+            for (const auto &event : portEvents) consider(event.time);
+            for (const auto time : powerEvents) consider(time);
+            for (const auto &event : batteryEvents) consider(event.first);
+            consider(usbCableAt);
         }
+        return next;
+    };
+    double nextEventTime = nextEvent(0);
+    double peerNextEventTime = nextEvent(1);
+    const auto runEvents = [&] {
         for (auto &event : portEvents) {
             if (event.time >= 0 && now >= event.time) {
                 machine.setPortInput(event.port, event.value);
@@ -472,17 +472,48 @@ int main(int argc, char **argv) {
                 time = -1;
             }
         }
+        nextEventTime = nextEvent(0);
+    };
+    const auto stepAll = [&]() -> bool {
+        ++pcBlocks[(machine.cpu().pc() >> 8) & 0xffff];
+        for (size_t w = 0; w < watches.size(); ++w) {
+            const uint8_t value = machine.peek8(watches[w]);
+            if (value != watchValues[w]) {
+                std::printf("watch %.4f: $%06X %02X -> %02X (pc $%06X)\n", now, watches[w], watchValues[w], value,
+                            machine.cpu().pc());
+                watchValues[w] = value;
+            }
+        }
+        if (usbActive && !breakpoints.empty() && tracer.isBreakpoint(machine.cpu().pc()) && machine.cpu().runState() == CpuRunState::Running &&
+            breakLogs++ < 5000) {
+            const auto r = machine.cpu().registers();
+            if (breakLogs <= 3) {
+                std::printf("break-log at $%06X (%.4f s)\n%s\nstack:\n%s", r.pc, now, formatRegisters(r).c_str(),
+                            formatStack(machine, r.a[7], 24).c_str());
+                if (traceLength) std::printf("last instructions:\n%s", tracer.formatTrace().c_str());
+            } else {
+                // Later hits: one line with d0/a0 and the first stack words.
+                std::printf("break-log at $%06X (%.4f s) #%llu d0 %08X a0 %08X sp:", r.pc, now,
+                            static_cast<unsigned long long>(machine.cpu().instructionCount()), r.d[0], r.a[0]);
+                for (uint32_t i = 0; i < 8; ++i) std::printf(" %08X", machine.peek32(r.a[7] + 4 * i));
+                std::printf("\n");
+            }
+        }
+        if (now >= nextEventTime) runEvents();
         const bool wasOff = machine.poweredOff();
         now += static_cast<double>(machine.step()) / machine.dragonBall().systemClock();
         if (!wasOff && machine.poweredOff()) std::printf("%.3f s: the OS switched the Neo off\n", now);
         // B follows A instruction by instruction, so IR bytes arrive within one instruction.
         while (peer && peerNow < now) {
             Machine &other = peer->machine();
-            for (auto &event : keyEvents) {
-                if (event.target == 1 && event.time >= 0 && peerNow >= event.time) {
-                    other.setKey(event.position.row, event.position.column, event.down);
-                    event.time = -1;
+            if (peerNow >= peerNextEventTime) {
+                for (auto &event : keyEvents) {
+                    if (event.target == 1 && event.time >= 0 && peerNow >= event.time) {
+                        other.setKey(event.position.row, event.position.column, event.down);
+                        event.time = -1;
+                    }
                 }
+                peerNextEventTime = nextEvent(1);
             }
             peerNow += static_cast<double>(other.step()) / other.dragonBall().systemClock();
         }
@@ -602,7 +633,7 @@ int main(int argc, char **argv) {
     };
     while (now < seconds) {
         const uint32_t pc = machine.cpu().pc();
-        if (tracer.isBreakpoint(pc) && machine.cpu().runState() == CpuRunState::Running) {
+        if (!breakpoints.empty() && tracer.isBreakpoint(pc) && machine.cpu().runState() == CpuRunState::Running) {
             std::printf("break at $%06X\n", pc);
             stoppedAtBreak = true;
             break;
@@ -632,7 +663,9 @@ int main(int argc, char **argv) {
     std::printf("\nusp %08X ssp %08X\n", regs.usp, regs.ssp);
 
     std::vector<std::pair<uint64_t, uint32_t>> hot;
-    for (const auto &[block, count] : pcBlocks) hot.emplace_back(count, block);
+    for (uint32_t block = 0; block < pcBlocks.size(); ++block) {
+        if (pcBlocks[block]) hot.emplace_back(pcBlocks[block], block << 8);
+    }
     std::sort(hot.rbegin(), hot.rend());
     std::printf("hot code (256-byte blocks):");
     for (size_t i = 0; i < std::min<size_t>(hot.size(), 12); ++i) {

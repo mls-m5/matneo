@@ -32,7 +32,8 @@ build/matneo
   screenshot, Ctrl+Shift+F toggles fullscreen, and Ctrl+Shift+Q quits.
 
 Our own applets (the text editor matneo Edit, built with the m68k gcc when it is
-found) are installed into the flash automatically; `--applet FILE` adds others.
+found) are installed automatically, into a saved state over the emulated USB cable;
+`--applet FILE` adds others.
 
 Details: [docs/frontends.md](docs/frontends.md). Web version (firmware chosen in the
 browser, kept in IndexedDB): [docs/web.md](docs/web.md).
