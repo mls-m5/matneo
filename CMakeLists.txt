@@ -188,6 +188,11 @@ if(NOT EMSCRIPTEN)
     matneo_add_applet(hello examples/hello/hello.c)
     matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
         applets/editor/keyboard_layout.c)
+    if(MATNEO_APPLET_SDK AND TARGET matneo AND NOT EMSCRIPTEN)
+        # The desktop frontend installs our own applets into the flash.
+        target_compile_definitions(matneo PRIVATE MATNEO_OWN_APPLETS="${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp")
+        add_dependencies(matneo editor_applet)
+    endif()
     if(MATNEO_APPLET_SDK AND BUILD_TESTING)
         # Boots with hello.os3kapp in the flash, opens it from the applet menu
         # (sixth entry) and types three letters (skipped without the dumps).

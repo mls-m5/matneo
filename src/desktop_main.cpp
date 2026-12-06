@@ -65,6 +65,8 @@ struct Options {
     long frames = -1; // >= 0: quit after this many frames (smoke tests)
     std::string irSocket; // Unix socket path shared with another matneo (docs/infrared.md)
     bool irLog = false;   // print IR bytes to stderr
+    std::vector<std::string> applets; // extra applets to install (--applet, and our own by default)
+    bool ownApplets = true;
 };
 
 void usage() {
@@ -82,6 +84,9 @@ void usage() {
   --ir-socket PATH  connect the IR port to another matneo using the same path
                   (the first one listens, the second connects; Linux)
   --ir-log        print the bytes sent on the IR port to stderr
+  --applet FILE   install a SmartApplet (.os3kapp) if it is not in the flash yet;
+                  may be repeated. Our own applets (matneo Edit...) are installed
+                  this way by default; --no-own-applets leaves them out.
 
 Host keys (never sent to the Neo):
   Ctrl+Shift+R  reset          Ctrl+Shift+S  screenshot (PNG in the current directory)
@@ -126,6 +131,10 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             options.irSocket = argv[++i];
         } else if (arg == "--ir-log") {
             options.irLog = true;
+        } else if (arg == "--applet" && hasValue) {
+            options.applets.push_back(argv[++i]);
+        } else if (arg == "--no-own-applets") {
+            options.ownApplets = false;
         } else {
             return std::nullopt;
         }
@@ -268,7 +277,8 @@ private:
     }
 
     void loadMachine() {
-        if (!_options.noState && !_options.fresh && _session.loadState(_options.statePath)) {
+        _stateLoaded = !_options.noState && !_options.fresh && _session.loadState(_options.statePath);
+        if (_stateLoaded) {
             std::fprintf(stderr, "matneo: state loaded from %s\n", _options.statePath.string().c_str());
         } else {
             FlashImage image;
@@ -283,8 +293,44 @@ private:
             std::fprintf(stderr, "matneo: firmware loaded from %s (%zu applets)\n", source.c_str(),
                          image.applets().size());
         }
+        installApplets();
         _session.reset();
         rememberSavedRam();
+    }
+
+    // Appends applets that are not in the flash yet (by applet ID). The OS
+    // registers them at the next reset.
+    void installApplets() {
+        std::vector<std::string> paths = _options.applets;
+#ifdef MATNEO_OWN_APPLETS
+        if (_options.ownApplets) {
+            for (const char *path : {MATNEO_OWN_APPLETS}) paths.emplace_back(path);
+        }
+#endif
+        if (paths.empty()) return;
+        const auto data = _session.flash().data();
+        auto image = FlashImage::fromData({data.begin(), data.end()});
+        bool changed = false;
+        for (const auto &path : paths) {
+            try {
+                const auto applet = firmware::readFile(path);
+                const auto info = firmware::parseApplet(applet);
+                if (!info || image.hasApplet(info->appletId)) continue;
+                image.addApplet(applet);
+                changed = true;
+                std::fprintf(stderr, "matneo: installed %s (%s)\n", info->name.c_str(), path.c_str());
+            } catch (const std::exception &e) {
+                if (std::find(_options.applets.begin(), _options.applets.end(), path) != _options.applets.end()) {
+                    std::fprintf(stderr, "matneo: cannot install %s: %s\n", path.c_str(), e.what());
+                }
+            }
+        }
+        if (!changed) return;
+        _session.flash().load(0, image.data());
+        if (_stateLoaded) {
+            std::fprintf(stderr, "matneo: the OS registers new applets only on a cold start; run once with --fresh\n"
+                                 "        to see them (that also clears the RAM, including AlphaWord's files)\n");
+        }
     }
 
     void createWindow() {
@@ -481,6 +527,7 @@ private:
     uint64_t _lastCounter = 0;
     double _sinceSave = 0;
     long _frameCount = 0;
+    bool _stateLoaded = false;
     bool _running = true;
     bool _vsync = false;
 };

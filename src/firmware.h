@@ -50,6 +50,11 @@ public:
     std::vector<uint8_t> &data() { return _data; }
     const std::vector<firmware::AppletInfo> &applets() const { return _applets; }
 
+    // An existing flash image (for example from a saved state), with its
+    // applet chain parsed so more applets can be appended.
+    static FlashImage fromData(std::vector<uint8_t> data);
+    bool hasApplet(uint16_t appletId) const;
+
     // The default set from the backup directory: Small ROM, OS 3.14 and the
     // applets listed in applets-uk (except the System dump).
     static FlashImage fromBackup(const std::filesystem::path &backupDir);

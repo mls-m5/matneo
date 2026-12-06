@@ -80,6 +80,30 @@ AppletInfo FlashImage::addApplet(const std::vector<uint8_t> &image) {
     return *info;
 }
 
+FlashImage FlashImage::fromData(std::vector<uint8_t> data) {
+    FlashImage flash;
+    data.resize(flashSize, 0xff);
+    flash._data = std::move(data);
+    uint32_t address = appletAreaStart;
+    while (address + 0x84 <= flashBase + flashSize) {
+        const auto info = parseApplet(flash._data, address - flashBase);
+        if (!info || info->romSize < 0x88 || address + info->romSize > flashBase + flashSize) break;
+        AppletInfo placed = *info;
+        placed.address = address;
+        flash._applets.push_back(placed);
+        address += (info->romSize + 3u) & ~3u;
+    }
+    flash._nextApplet = address;
+    return flash;
+}
+
+bool FlashImage::hasApplet(uint16_t appletId) const {
+    for (const auto &applet : _applets) {
+        if (applet.appletId == appletId) return true;
+    }
+    return false;
+}
+
 FlashImage FlashImage::fromBackup(const std::filesystem::path &backupDir) {
     FlashImage flash;
     const auto applets = backupDir / "neo-manager-files-uk" / "applets";

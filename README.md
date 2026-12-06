@@ -31,6 +31,9 @@ build/matneo
 - The PC keyboard is the Neo's keyboard. Ctrl+Shift+R resets, Ctrl+Shift+S takes a
   screenshot, Ctrl+Shift+F toggles fullscreen, and Ctrl+Shift+Q quits.
 
+Our own applets (the text editor matneo Edit, built with the m68k gcc when it is
+found) are installed into the flash automatically; `--applet FILE` adds others.
+
 Details: [docs/frontends.md](docs/frontends.md). Web version (firmware chosen in the
 browser, kept in IndexedDB): [docs/web.md](docs/web.md).
 
@@ -38,5 +41,8 @@ browser, kept in IndexedDB): [docs/web.md](docs/web.md).
 
 All documentation is in [docs/](docs/): the hardware
 ([hardware.md](docs/hardware.md)), file formats
-([file-formats.md](docs/file-formats.md)), the CPU core ([cpu.md](docs/cpu.md))
-and the roadmap. Working on the code: [AGENTS.md](AGENTS.md).
+([file-formats.md](docs/file-formats.md)), the CPU core ([cpu.md](docs/cpu.md)),
+writing applets ([applet-sdk.md](docs/applet-sdk.md), [editor.md](docs/editor.md)),
+infrared ([infrared.md](docs/infrared.md)), USB file transfer
+([usb-transfer.md](docs/usb-transfer.md)) and the roadmap. Working on the code:
+[AGENTS.md](AGENTS.md).
