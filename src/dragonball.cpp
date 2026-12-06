@@ -87,7 +87,8 @@ constexpr RegisterName registerNames[] = {
     {0xa36, "PWMR"},     {0xa38, "RMCR"},     {0xa39, "DMACR"},    {0xb00, "RTCTIME"},  {0xb04, "RTCALRM"},
     {0xb0a, "WATCHDOG"}, {0xb0c, "RTCCTL"},   {0xb0e, "RTCISR"},   {0xb10, "RTCIENR"},  {0xb12, "STPWCH"},
     {0xb1a, "DAYR"},     {0xb1c, "DAYALARM"}, {0xc00, "DRAMMC"},   {0xc02, "DRAMC"},    {0xc04, "SDCTRL"},
-    {0xc06, "SDPWDN"},
+    {0xc06, "SDPWDN"},   {0xd00, "ICEMACR"},  {0xd04, "ICEMAMR"},  {0xd08, "ICEMCCR"},  {0xd0a, "ICEMCMR"},
+    {0xd0c, "ICEMCR"},   {0xd0e, "ICEMSR"},
 };
 
 constexpr uint32_t clock32 = 32768;
