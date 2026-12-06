@@ -32,11 +32,13 @@ layouts, infrared messages). The stages are described in
 - [x] A1: m68k gcc toolchain (`/pis/tools/m68k`), SDK in `sdk/` and a hello applet ([docs/applet-sdk.md](docs/applet-sdk.md)).
 - [ ] A2: applet API docs and C library.
 - [x] A3: our own text editor applet, matneo Edit ([docs/editor.md](docs/editor.md)); text in applet RAM.
-- [ ] A3b: the editor saves to the OS file system (8 files like AlphaWord).
+- [x] A3b: the editor saves to the OS file system (8 files like AlphaWord).
 - [x] A4: keyboard layouts in our own applets: US and Swedish (å ä ö), Cmd-L switches. The firmware's global layouts cannot be extended (docs/editor.md).
-- [ ] A5: infrared output (UART 2 emulated; Beamer's IrDA frames come out).
+- [x] A5a: IR link between two emulated Neos; the stock Beamer beams a file from one to the other ([docs/infrared.md](docs/infrared.md)).
+- [ ] A5b: our own IR Terminal applet that sends and receives arbitrary bytes.
 
 ## USB
 
 - [x] U1: [docs/usb-transfer.md](docs/usb-transfer.md): keyboard mode vs direct mode.
-- [ ] U2–U3: emulate the USB controller; file transfer tool.
+- [ ] U2: emulate the USB controller (ISP1763A) so the emulated Neo can be plugged in.
+- [x] U3: `matneo-usb` for a real Neo (Linux usbfs): list, get, put files ([docs/usb-transfer.md](docs/usb-transfer.md)); not yet tried on hardware.
