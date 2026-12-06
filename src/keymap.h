@@ -19,8 +19,8 @@ struct KeyPosition {
 namespace keymap {
 
 // HID usages for keys without a PC counterpart.
-constexpr int usagePower = 0x48;  // Pause: row 1 column 6 (probably on/off)
-constexpr int usageSpecial = 0x49; // Insert: row 7 column 4
+constexpr int usageApplets = 0x48; // Pause: row 6 column 4 (also keypad Enter, Menu)
+constexpr int usageSend = 0x49;    // Insert: row 7 column 4
 
 std::optional<KeyPosition> positionForUsage(int usage);
 
