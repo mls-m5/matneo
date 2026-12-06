@@ -24,15 +24,16 @@ layouts, infrared messages). The stages are described in
 ## Frontend
 
 - [x] F1: native SDL window (`matneo`, [docs/frontends.md](docs/frontends.md)).
-- [ ] F2: debugger tools.
-- [ ] F3: web build.
+- [x] F2: debugging tools in matneo-check: trace, breakpoints, syscall and message logs ([docs/debugging.md](docs/debugging.md)).
+- [x] F3: web build with emscripten, firmware from the user's files in IndexedDB ([docs/web.md](docs/web.md)); not yet tried in a real browser.
 
 ## Own programs
 
-- [ ] A1: m68k gcc toolchain and a hello applet.
+- [x] A1: m68k gcc toolchain (`/pis/tools/m68k`), SDK in `sdk/` and a hello applet ([docs/applet-sdk.md](docs/applet-sdk.md)).
 - [ ] A2: applet API docs and C library.
-- [ ] A3: our own text editor.
-- [ ] A4: keyboard layouts.
+- [x] A3: our own text editor applet, matneo Edit ([docs/editor.md](docs/editor.md)); text in applet RAM.
+- [ ] A3b: the editor saves to the OS file system (8 files like AlphaWord).
+- [x] A4: keyboard layouts in our own applets: US and Swedish (å ä ö), Cmd-L switches. The firmware's global layouts cannot be extended (docs/editor.md).
 - [ ] A5: infrared output (UART 2 emulated; Beamer's IrDA frames come out).
 
 ## USB
