@@ -235,6 +235,7 @@ uint32_t Machine::peek32(uint32_t address) const {
 // ---------------------------------------------------------------- running
 
 int Machine::step() {
+    if (onInstruction) [[unlikely]] onInstruction();
     const int cycles = _cpu.step();
     _dragonBall.tick(cycles);
     _cpu.setInterruptLevel(_dragonBall.interruptLevel());
@@ -244,7 +245,10 @@ int Machine::step() {
 
 void Machine::run(int64_t cycles) {
     const uint64_t end = _cycles + static_cast<uint64_t>(cycles);
-    while (_cycles < end) step();
+    while (_cycles < end) {
+        step();
+        if (_breakRequested) [[unlikely]] break;
+    }
 }
 
 // --------------------------------------------------------------- keyboard

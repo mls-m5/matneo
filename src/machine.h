@@ -57,6 +57,9 @@ class Machine final : public ICpuBus {
 public:
     // Log lines about unmapped or unimplemented accesses.
     std::function<void(const std::string &)> onLog;
+    // Debug hook, called before every instruction when set (tracers, debuggers).
+    // It may call requestBreak() to make run() return after that instruction.
+    std::function<void()> onInstruction;
 
     Machine();
     Machine(const Machine &) = delete;
@@ -72,8 +75,15 @@ public:
 
     // Run one CPU instruction and advance the peripherals. Returns cycles.
     int step();
-    // Run at least `cycles` system clock cycles.
+    // Run at least `cycles` system clock cycles, or until a break is requested.
     void run(int64_t cycles);
+    void requestBreak() { _breakRequested = true; }
+    // True once after requestBreak(); clears the request.
+    bool takeBreak() {
+        const bool requested = _breakRequested;
+        _breakRequested = false;
+        return requested;
+    }
 
     // Key matrix: row 0-15, column 0-7.
     void setKey(int row, int column, bool down);
@@ -121,6 +131,7 @@ private:
     mutable uint32_t _mapGeneration = ~0u;
     uint64_t _cycles = 0;
     int _unmappedLogged = 0;
+    bool _breakRequested = false;
 };
 
 } // namespace matneo
