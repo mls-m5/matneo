@@ -1,0 +1,69 @@
+# AGENTS.md – working on matneo
+
+matneo is an emulator for the AlphaSmart Neo 2 (a DragonBall VZ / 68000
+laptop keyboard with a monochrome LCD). Read this file first, then
+[TODO.md](TODO.md) and [docs/roadmap.md](docs/roadmap.md).
+
+## Ground rules
+
+- **Style comes from matnes** (`../matnes`, the owner's NES emulator). Copy its
+  structure and naming: C++20, CMake, flat `src/`, one test program per area in
+  `test/<area>_test.cpp` using mls-unit-test, docs in `docs/*.md`, tools in
+  `tools/`. Classes `PascalCase`, functions and variables `camelCase`, private
+  members `_camelCase`, interfaces `IName`, namespace `matneo`. Format with the
+  `.clang-format` (LLVM, 4 spaces, 120 columns is fine).
+- **The core never depends on SDL, OpenGL or the file system layout.** The
+  frontend (`src/desktop_main.cpp`) and later a web frontend (emscripten) sit on
+  top of `matneo_core`. Do not use threads, exceptions across the frontend
+  boundary or blocking I/O in the core, so the emscripten build stays possible.
+- **Documentation is in English** and goes in `docs/`. Keep `README.md` short
+  (what it is, build, run, links). Facts about the hardware go in
+  `docs/hardware.md` with a source (URL, datasheet page or "found in the dump at
+  address X").
+- **Every commit builds and passes `ctest`.** Commit after each finished step
+  with a message in the matnes style (one line saying what and why; details
+  after a blank line if needed). Author: Mattias Lasersköld
+  <mattias.l.sk@gmail.com> (already set in the repo's git config).
+  Never commit firmware dumps or anything from `alphasmart-neo-backup/`.
+- **License:** all rights reserved (no license yet). Do not add license files.
+- No connections to the local network (192.168.*). Internet for documentation
+  and downloads is fine.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `src/` | core (`matneo_core`) and the programs' `*_main.cpp` |
+| `test/` | `<area>_test.cpp`, mls-unit-test submodule |
+| `docs/` | hardware notes, file formats, roadmap, per-area docs |
+| `tools/` | scripts (Python 3 standard library only; capstone in `/pis/tools/pylib`) |
+| `alphasmart-neo-backup/` | private submodule with the owner's dumps and NEO Manager files |
+
+## Build and test
+
+```sh
+source /pis/tools/cmake/env.sh     # cmake is not installed system wide
+cmake -S . -B build
+cmake --build build --parallel 8
+ctest --test-dir build --output-on-failure -j8
+```
+
+Shared tools live in `/pis/tools` (only the lead agent writes there; ask it for
+new tools): `cmake/`, `pylib/` (capstone 68000 disassembler), `680x0-tests/`
+(SingleStepTests for the 68000).
+
+## Working with several agents
+
+The lead agent (mgfvk) splits the work and sends tasks over the message
+network. Rules:
+
+- Only change the files your task names. If you need a change elsewhere (for
+  example `CMakeLists.txt` or a shared header), make it minimal and mention it
+  in your report, or ask the lead first.
+- Several agents share one working tree. Before committing, run
+  `git status` and add only your own files (`git add <paths>`, never
+  `git add -A`). Run the full build and `ctest` before every commit.
+- When a task is done, send the lead a short report: what changed, the commit
+  hash, test results and open questions. Then wait for the next task.
+- Write down what you learn about the hardware in `docs/` so that the next
+  agent does not have to find it again.

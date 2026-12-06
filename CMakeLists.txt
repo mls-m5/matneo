@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.25)
+project(matneo LANGUAGES CXX)
+
+# A plain `cmake -S . -B build` gives a fast build: Release unless a build type
+# is chosen (single-config generators).
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type (Release by default)" FORCE)
+endif()
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(MATNEO_BUILD_GUI "Build the native SDL frontend" ON)
+include(CTest)
+
+# Firmware dumps (the user's own device, private submodule). Tests that need
+# them are skipped when the files are missing.
+set(MATNEO_DUMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/alphasmart-neo-backup" CACHE PATH "Directory with the Neo firmware dumps")
+# SingleStepTests/680x0 (68000/v1/*.json.gz), see docs/cpu.md.
+set(MATNEO_CPU_TEST_DIR "/pis/tools/680x0-tests/68000/v1" CACHE PATH "SingleStepTests 68000 directory")
+
+add_library(matneo_core STATIC
+    src/cpu.cpp
+    src/inflate.cpp
+)
+target_include_directories(matneo_core PUBLIC src)
+target_compile_features(matneo_core PUBLIC cxx_std_20)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(matneo_core PRIVATE -Wall -Wextra)
+endif()
+
+if(BUILD_TESTING AND NOT EMSCRIPTEN)
+    add_library(matneo_test_main STATIC test/mls-unit-test/test_main.cpp)
+    target_compile_features(matneo_test_main PUBLIC cxx_std_20)
+
+    foreach(test_name IN ITEMS
+            cpu
+        )
+        add_executable(${test_name}_test test/${test_name}_test.cpp)
+        target_link_libraries(${test_name}_test PRIVATE matneo_core matneo_test_main)
+        add_test(NAME ${test_name} COMMAND ${test_name}_test)
+    endforeach()
+endif()

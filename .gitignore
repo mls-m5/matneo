@@ -1,0 +1,7 @@
+build/
+/compile_commands.json
+__pycache__/
+*.o
+*.d
+.qtc_clangd/
+*.creator.user*
