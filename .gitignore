@@ -5,3 +5,4 @@ __pycache__/
 *.d
 .qtc_clangd/
 *.creator.user*
+.tmp/

@@ -1,0 +1,266 @@
+#include "machine.h"
+
+#include <cstdio>
+
+namespace matneo {
+
+using namespace machine;
+
+const char *machine::deviceName(Device device) {
+    switch (device) {
+    case Device::Ram:
+        return "RAM";
+    case Device::Flash:
+        return "flash";
+    case Device::LcdRight:
+        return "LCD right";
+    case Device::LcdLeft:
+        return "LCD left";
+    case Device::Usb:
+        return "USB";
+    case Device::Registers:
+        return "registers";
+    default:
+        return "unmapped";
+    }
+}
+
+Machine::Machine() {
+    _dragonBall.portInput = [this](int port) -> uint8_t {
+        if (port == dragonball::portD) return keyboardColumns();
+        if (port == dragonball::portC) return 0x00; // pull-downs
+        return 0xff;
+    };
+    _dragonBall.onUnhandled = [this](uint16_t offset, bool write, uint32_t value, int) {
+        char text[96];
+        std::snprintf(text, sizeof text, "%s unknown register %s value $%X at pc $%06X", write ? "write" : "read",
+                      dragonball::registerName(offset).c_str(), value, _cpu.pc());
+        log(text);
+    };
+}
+
+void Machine::setFlash(std::vector<uint8_t> image) {
+    image.resize(0x400000, 0xff);
+    _flash = std::move(image);
+}
+
+void Machine::attach(Device device, IDevice *implementation) {
+    _devices[static_cast<size_t>(device)] = implementation;
+}
+
+void Machine::reset() {
+    _dragonBall.reset();
+    _mapGeneration = ~0u;
+    _cpu.reset();
+    _cycles = 0;
+}
+
+void Machine::log(const std::string &text) {
+    if (onLog) onLog(text);
+}
+
+void Machine::unmapped(uint32_t address, bool write, uint32_t value, int size) {
+    if (_unmappedLogged >= 200) return;
+    ++_unmappedLogged;
+    char text[96];
+    std::snprintf(text, sizeof text, "%s%d unmapped $%08X value $%X at pc $%06X", write ? "write" : "read", size * 8,
+                  address, value, _cpu.pc());
+    log(text);
+}
+
+// ------------------------------------------------------------------ decode
+
+void Machine::updateMap() const {
+    _mapGeneration = _dragonBall.chipSelectGeneration();
+    const auto window = [this](int group, int signal, Device device) {
+        const auto cs = _dragonBall.chipSelect(group, signal);
+        return cs.enabled ? Window{cs.base, cs.size, device} : Window{};
+    };
+    _windows[0] = window(1, 0, Device::Ram);
+    _windows[1] = window(0, 0, Device::Flash);
+    _windows[2] = window(2, 0, Device::LcdRight);
+    _windows[3] = window(2, 1, Device::LcdLeft);
+    _windows[4] = window(3, 0, Device::Usb);
+}
+
+Device Machine::decode(uint32_t address, uint32_t &offset) const {
+    if (address >= dragonball::registerBase) {
+        offset = address - dragonball::registerBase;
+        return Device::Registers;
+    }
+    if (address >= 0xfffc0000) {
+        offset = 0;
+        return Device::None; // bootstrap and emulator space
+    }
+    if (_dragonBall.bootMode()) {
+        offset = address & 0x3fffff;
+        return Device::Flash;
+    }
+    if (_mapGeneration != _dragonBall.chipSelectGeneration()) updateMap();
+    for (const auto &window : _windows) {
+        if (window.device != Device::None && address - window.base < window.size) {
+            offset = address - window.base;
+            return window.device;
+        }
+    }
+    offset = 0;
+    return Device::None;
+}
+
+// ------------------------------------------------------------------ access
+
+uint8_t Machine::read8(uint32_t address) {
+    uint32_t offset = 0;
+    const Device device = decode(address, offset);
+    switch (device) {
+    case Device::Ram:
+        return _ram[offset & (ramSize - 1)];
+    case Device::Registers:
+        return _dragonBall.read8(static_cast<uint16_t>(offset));
+    case Device::Flash:
+        if (auto *flash = _devices[static_cast<size_t>(Device::Flash)]) return flash->read8(offset);
+        return _flash[offset & 0x3fffff];
+    case Device::None:
+        unmapped(address, false, 0, 1);
+        return 0xff;
+    default:
+        if (auto *implementation = _devices[static_cast<size_t>(device)]) return implementation->read8(offset);
+        unmapped(address, false, 0, 1);
+        return 0xff;
+    }
+}
+
+uint16_t Machine::read16(uint32_t address) {
+    uint32_t offset = 0;
+    const Device device = decode(address, offset);
+    switch (device) {
+    case Device::Ram:
+        offset &= ramSize - 1;
+        return static_cast<uint16_t>(_ram[offset] << 8 | _ram[offset + 1]);
+    case Device::Registers:
+        return _dragonBall.read16(static_cast<uint16_t>(offset));
+    case Device::Flash:
+        if (auto *flash = _devices[static_cast<size_t>(Device::Flash)]) return flash->read16(offset);
+        offset &= 0x3fffff;
+        return static_cast<uint16_t>(_flash[offset] << 8 | _flash[offset + 1]);
+    case Device::None:
+        unmapped(address, false, 0, 2);
+        return 0xffff;
+    default:
+        if (auto *implementation = _devices[static_cast<size_t>(device)]) return implementation->read16(offset);
+        unmapped(address, false, 0, 2);
+        return 0xffff;
+    }
+}
+
+void Machine::write8(uint32_t address, uint8_t value) {
+    uint32_t offset = 0;
+    const Device device = decode(address, offset);
+    switch (device) {
+    case Device::Ram:
+        _ram[offset & (ramSize - 1)] = value;
+        return;
+    case Device::Registers:
+        _dragonBall.write8(static_cast<uint16_t>(offset), value);
+        return;
+    default:
+        if (auto *implementation = _devices[static_cast<size_t>(device)]) {
+            implementation->write8(offset, value);
+            return;
+        }
+        unmapped(address, true, value, 1);
+        return;
+    }
+}
+
+void Machine::write16(uint32_t address, uint16_t value) {
+    uint32_t offset = 0;
+    const Device device = decode(address, offset);
+    switch (device) {
+    case Device::Ram:
+        offset &= ramSize - 1;
+        _ram[offset] = static_cast<uint8_t>(value >> 8);
+        _ram[offset + 1] = static_cast<uint8_t>(value);
+        return;
+    case Device::Registers:
+        _dragonBall.write16(static_cast<uint16_t>(offset), value);
+        return;
+    default:
+        if (auto *implementation = _devices[static_cast<size_t>(device)]) {
+            implementation->write16(offset, value);
+            return;
+        }
+        unmapped(address, true, value, 2);
+        return;
+    }
+}
+
+uint8_t Machine::peek8(uint32_t address) const {
+    uint32_t offset = 0;
+    switch (decode(address, offset)) {
+    case Device::Ram:
+        return _ram[offset & (ramSize - 1)];
+    case Device::Flash:
+        return _flash[offset & 0x3fffff];
+    case Device::Registers:
+        return _dragonBall.peek8(static_cast<uint16_t>(offset));
+    default:
+        return 0xff;
+    }
+}
+
+uint32_t Machine::peek32(uint32_t address) const {
+    uint32_t value = 0;
+    for (int i = 0; i < 4; ++i) value = value << 8 | peek8(address + static_cast<uint32_t>(i));
+    return value;
+}
+
+// ---------------------------------------------------------------- running
+
+int Machine::step() {
+    const int cycles = _cpu.step();
+    _dragonBall.tick(cycles);
+    _cpu.setInterruptLevel(_dragonBall.interruptLevel());
+    _cycles += static_cast<uint64_t>(cycles);
+    return cycles;
+}
+
+void Machine::run(int64_t cycles) {
+    const uint64_t end = _cycles + static_cast<uint64_t>(cycles);
+    while (_cycles < end) step();
+}
+
+// --------------------------------------------------------------- keyboard
+
+void Machine::setKey(int row, int column, bool down) {
+    if (row < 0 || row >= keyRows || column < 0 || column >= keyColumns) return;
+    const uint8_t bit = static_cast<uint8_t>(1u << column);
+    if (down) _keys[static_cast<size_t>(row)] |= bit;
+    else _keys[static_cast<size_t>(row)] &= static_cast<uint8_t>(~bit);
+}
+
+bool Machine::keyDown(int row, int column) const {
+    if (row < 0 || row >= keyRows || column < 0 || column >= keyColumns) return false;
+    return _keys[static_cast<size_t>(row)] & (1u << column);
+}
+
+// Port D reads the columns (active low) of every row that is driven low:
+// rows 0-7 on PC7-PC0, row 9 on PB5, rows 10-15 on PK7-PK2 (docs/hardware.md).
+uint8_t Machine::keyboardColumns() const {
+    const auto driven = [this](int port, int bit) {
+        const uint8_t direction = _dragonBall.portDirection(port);
+        const uint8_t data = _dragonBall.portData(port);
+        return (direction & (1u << bit)) && !(data & (1u << bit));
+    };
+    uint8_t columns = 0;
+    for (int row = 0; row < 8; ++row) {
+        if (driven(dragonball::portC, 7 - row)) columns |= _keys[static_cast<size_t>(row)];
+    }
+    if (driven(dragonball::portB, 5)) columns |= _keys[9];
+    for (int row = 10; row < 16; ++row) {
+        if (driven(dragonball::portK, 17 - row)) columns |= _keys[static_cast<size_t>(row)];
+    }
+    return static_cast<uint8_t>(~columns);
+}
+
+} // namespace matneo

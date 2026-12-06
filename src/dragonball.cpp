@@ -1,0 +1,579 @@
+#include "dragonball.h"
+
+#include <cstdio>
+
+namespace matneo {
+
+using namespace dragonball;
+
+namespace {
+
+struct ResetValue {
+    uint16_t offset;
+    uint8_t value;
+};
+
+// Non-zero byte reset values from MC68VZ328UM table 3-1.
+constexpr ResetValue resetValues[] = {
+    {0x000, 0x1c}, // SCR
+    {0x004, 0x56}, // IDR
+    {0x008, 0x1f}, {0x009, 0xff}, // IODCR
+    {0x110, 0x00}, {0x111, 0xb0}, // CSA
+    {0x116, 0x02}, {0x117, 0x00}, // CSD
+    {0x118, 0x00}, {0x119, 0x60}, // EMUCS
+    {0x200, 0x24}, {0x201, 0xb3}, // PLLCR
+    {0x202, 0x03}, {0x203, 0x47}, // PLLFSR
+    {0x207, 0x1f},                // PCTLR
+    {0x305, 0xff}, {0x306, 0xff}, {0x307, 0xff}, // IMR
+    {0x314, 0x65}, {0x315, 0x33}, // ILCR
+    {0x401, 0xff}, {0x402, 0xff}, // port A
+    {0x409, 0xff}, {0x40a, 0xff}, {0x40b, 0xff}, // port B
+    {0x412, 0xff}, {0x413, 0xff}, // port C
+    {0x419, 0xff}, {0x41a, 0xff}, {0x41b, 0xf0}, // port D
+    {0x421, 0xff}, {0x422, 0xff}, {0x423, 0xff}, // port E
+    {0x429, 0xff}, {0x42a, 0xff}, {0x42b, 0x87}, // port F
+    {0x431, 0x3f}, {0x432, 0x3d}, {0x433, 0x08}, // port G
+    {0x439, 0xff}, {0x43a, 0xff}, {0x43b, 0xef}, // port J
+    {0x441, 0x0f}, {0x442, 0xff}, {0x443, 0xff}, // port K
+    {0x449, 0x20}, {0x44a, 0x3f}, {0x44b, 0x3f}, // port M
+    {0x500, 0x00}, {0x501, 0x20}, {0x504, 0xfe}, // PWM1
+    {0x604, 0xff}, {0x605, 0xff}, // TCMP1
+    {0x614, 0xff}, {0x615, 0xff}, // TCMP2
+    {0x903, 0x3f},                // UBAUD1
+    {0x913, 0x3f},                // UBAUD2
+    {0x91c, 0x01}, {0x91d, 0x02}, // HMARK
+    {0xa05, 0xff},                // LVPW
+    {0xa08, 0x03}, {0xa09, 0xf0}, // LXMAX
+    {0xa0a, 0x01}, {0xa0b, 0xff}, // LYMAX
+    {0xa1c, 0x01}, {0xa1d, 0x01}, // LCWCH
+    {0xa1f, 0x7f}, {0xa29, 0xff}, {0xa33, 0x84}, {0xa39, 0x62},
+    {0xb0a, 0x00}, {0xb0b, 0x01}, // WATCHDOG
+    {0xb0c, 0x00}, {0xb0d, 0x80}, // RTCCTL (bit 7 = RTCEN)
+    {0xb12, 0x00}, {0xb13, 0x3f}, // STPWCH
+    {0xc04, 0x00}, {0xc05, 0x3c}, // SDCTRL
+};
+
+struct RegisterName {
+    uint16_t offset;
+    const char *name;
+};
+
+constexpr RegisterName registerNames[] = {
+    {0x000, "SCR"},      {0x003, "PCR"},      {0x004, "IDR"},      {0x008, "IODCR"},    {0x100, "CSGBA"},
+    {0x102, "CSGBB"},    {0x104, "CSGBC"},    {0x106, "CSGBD"},    {0x108, "CSUGBA"},   {0x10a, "CSCR"},
+    {0x110, "CSA"},      {0x112, "CSB"},      {0x114, "CSC"},      {0x116, "CSD"},      {0x118, "EMUCS"},
+    {0x200, "PLLCR"},    {0x202, "PLLFSR"},   {0x207, "PCTLR"},    {0x300, "IVR"},      {0x302, "ICR"},
+    {0x304, "IMR"},      {0x30c, "ISR"},      {0x310, "IPR"},      {0x314, "ILCR"},     {0x400, "PADIR"},
+    {0x401, "PADATA"},   {0x402, "PAPUEN"},   {0x408, "PBDIR"},    {0x409, "PBDATA"},   {0x40a, "PBPUEN"},
+    {0x40b, "PBSEL"},    {0x410, "PCDIR"},    {0x411, "PCDATA"},   {0x412, "PCPDEN"},   {0x413, "PCSEL"},
+    {0x418, "PDDIR"},    {0x419, "PDDATA"},   {0x41a, "PDPUEN"},   {0x41b, "PDSEL"},    {0x41c, "PDPOL"},
+    {0x41d, "PDIRQEN"},  {0x41e, "PDKBEN"},   {0x41f, "PDIRQEG"},  {0x420, "PEDIR"},    {0x421, "PEDATA"},
+    {0x422, "PEPUEN"},   {0x423, "PESEL"},    {0x428, "PFDIR"},    {0x429, "PFDATA"},   {0x42a, "PFPUEN"},
+    {0x42b, "PFSEL"},    {0x430, "PGDIR"},    {0x431, "PGDATA"},   {0x432, "PGPUEN"},   {0x433, "PGSEL"},
+    {0x438, "PJDIR"},    {0x439, "PJDATA"},   {0x43a, "PJPUEN"},   {0x43b, "PJSEL"},    {0x440, "PKDIR"},
+    {0x441, "PKDATA"},   {0x442, "PKPUEN"},   {0x443, "PKSEL"},    {0x448, "PMDIR"},    {0x449, "PMDATA"},
+    {0x44a, "PMPUEN"},   {0x44b, "PMSEL"},    {0x500, "PWMC1"},    {0x502, "PWMS1"},    {0x504, "PWMP1"},
+    {0x505, "PWMCNT1"},  {0x510, "PWMC2"},    {0x512, "PWMP2"},    {0x514, "PWMW2"},    {0x516, "PWMCNT2"},
+    {0x600, "TCTL1"},    {0x602, "TPRER1"},   {0x604, "TCMP1"},    {0x606, "TCR1"},     {0x608, "TCN1"},
+    {0x60a, "TSTAT1"},   {0x610, "TCTL2"},    {0x612, "TPRER2"},   {0x614, "TCMP2"},    {0x616, "TCR2"},
+    {0x618, "TCN2"},     {0x61a, "TSTAT2"},   {0x700, "SPIRXD"},   {0x702, "SPITXD"},   {0x704, "SPICONT1"},
+    {0x706, "SPIINTCS"}, {0x708, "SPITEST"},  {0x70a, "SPISPC"},   {0x800, "SPIDATA2"}, {0x802, "SPICONT2"},
+    {0x900, "USTCNT1"},  {0x902, "UBAUD1"},   {0x904, "URX1"},     {0x906, "UTX1"},     {0x908, "UMISC1"},
+    {0x90a, "NIPR1"},    {0x910, "USTCNT2"},  {0x912, "UBAUD2"},   {0x914, "URX2"},     {0x916, "UTX2"},
+    {0x918, "UMISC2"},   {0x91a, "NIPR2"},    {0x91c, "HMARK"},    {0xa00, "LSSA"},     {0xa05, "LVPW"},
+    {0xa08, "LXMAX"},    {0xa0a, "LYMAX"},    {0xa18, "LCXP"},     {0xa1a, "LCYP"},     {0xa1c, "LCWCH"},
+    {0xa1f, "LBLKC"},    {0xa20, "LPICF"},    {0xa21, "LPOLCF"},   {0xa23, "LACDRC"},   {0xa25, "LPXCD"},
+    {0xa27, "LCKCON"},   {0xa29, "LRRA"},     {0xa2d, "LPOSR"},    {0xa31, "LFRCM"},    {0xa33, "LGPMR"},
+    {0xa36, "PWMR"},     {0xa38, "RMCR"},     {0xa39, "DMACR"},    {0xb00, "RTCTIME"},  {0xb04, "RTCALRM"},
+    {0xb0a, "WATCHDOG"}, {0xb0c, "RTCCTL"},   {0xb0e, "RTCISR"},   {0xb10, "RTCIENR"},  {0xb12, "STPWCH"},
+    {0xb1a, "DAYR"},     {0xb1c, "DAYALARM"}, {0xc00, "DRAMMC"},   {0xc02, "DRAMC"},    {0xc04, "SDCTRL"},
+    {0xc06, "SDPWDN"},
+};
+
+constexpr uint32_t clock32 = 32768;
+
+// Fixed interrupt levels per IMR bit (0 = configurable through ILCR or none).
+constexpr int fixedLevel(int bit) {
+    switch (bit) {
+    case irqSpi2:
+    case irqUart1:
+    case irqWatchdog:
+    case irqRtc:
+    case irqKeyboard:
+    case irqInt0:
+    case irqInt1:
+    case irqInt2:
+    case irqInt3:
+    case irqRealTime:
+        return 4;
+    case irqTimer1:
+    case irqPwm1:
+    case irqIrq6:
+        return 6;
+    case irqIrq1:
+        return 1;
+    case irqIrq2:
+        return 2;
+    case irqIrq3:
+        return 3;
+    case irqIrq5:
+        return 5;
+    case irqEmulator:
+        return 7;
+    default:
+        return 0;
+    }
+}
+
+} // namespace
+
+std::string dragonball::registerName(uint16_t offset) {
+    offset &= 0xfff;
+    const RegisterName *best = nullptr;
+    for (const auto &entry : registerNames) {
+        if (entry.offset <= offset && (!best || entry.offset > best->offset)) best = &entry;
+    }
+    char text[32];
+    if (!best || offset - best->offset > 3) {
+        std::snprintf(text, sizeof text, "$%03X", offset);
+    }
+    else if (offset == best->offset) {
+        std::snprintf(text, sizeof text, "%s", best->name);
+    }
+    else {
+        std::snprintf(text, sizeof text, "%s+%d", best->name, offset - best->offset);
+    }
+    return text;
+}
+
+DragonBall::DragonBall() {
+    reset();
+}
+
+void DragonBall::reset() {
+    _registers.fill(0);
+    for (const auto &entry : resetValues) _registers[entry.offset] = entry.value;
+    _pending = 0;
+    _externalLevel = 0;
+    _bootMode = true;
+    ++_chipSelectGeneration;
+    _clock32Accumulator = 0;
+    _clock32Ticks = 0;
+    _timerPrescale = {};
+    _timerStatusRead = {};
+    _rtcSubsecond = 0;
+    _uartReceiveReady = {};
+    updateClock();
+}
+
+uint16_t DragonBall::portOffset(int port) {
+    return static_cast<uint16_t>(0x400 + 8 * port);
+}
+
+uint8_t DragonBall::portData(int port) const {
+    return _registers[portOffset(port) + 1];
+}
+
+void DragonBall::updateClock() {
+    const uint16_t pllcr = get16(PLLCR);
+    const uint16_t pllfsr = get16(PLLFSR);
+    const uint32_t pc = pllfsr & 0xffu;
+    const uint32_t qc = (pllfsr >> 8) & 0x0fu;
+    uint64_t clock = uint64_t{2} * clock32 * (14 * (pc + 1) + qc + 1);
+    if (pllcr & 0x0080) clock /= 2; // PRESC1
+    if (pllcr & 0x0020) clock /= 2; // PRESC2
+    const int select = (pllcr >> 8) & 7;
+    if (select < 4) clock >>= (select + 1);
+    _systemClock = static_cast<uint32_t>(clock);
+    if (_systemClock < clock32) _systemClock = clock32;
+}
+
+dragonball::ChipSelect DragonBall::chipSelect(int group, int signal) const {
+    const uint16_t base = get16(static_cast<uint16_t>(CSGBA + 2 * group));
+    const uint16_t control = get16(static_cast<uint16_t>(CSA + 2 * group));
+    const int siz = (control >> 1) & 7;
+    uint32_t size = 0;
+    if (group < 2) size = 0x20000u << siz;
+    else size = 0x8000u << siz;
+    ChipSelect cs;
+    cs.base = uint32_t{static_cast<uint16_t>(base & 0xfffe)} << 13;
+    cs.size = size;
+    cs.base += signal ? size : 0;
+    cs.enabled = (control & 1) != 0;
+    return cs;
+}
+
+// ------------------------------------------------------------------ reading
+
+void DragonBall::readSpecial(uint16_t offset) {
+    switch (offset & 0xffe) {
+    case PLLFSR: {
+        // CLK32 level in bit 15: high during the first half of each period.
+        const uint32_t period = _systemClock / clock32;
+        const bool high = period == 0 || _clock32Accumulator < static_cast<int64_t>(period / 2);
+        _registers[PLLFSR] = static_cast<uint8_t>((_registers[PLLFSR] & 0x7f) | (high ? 0x80 : 0));
+        break;
+    }
+    case ISR:
+    case ISR + 2: {
+        set32(ISR, _pending & ~get32(IMR));
+        break;
+    }
+    case IPR:
+    case IPR + 2:
+        set32(IPR, _pending);
+        break;
+    case TSTAT1:
+        _timerStatusRead[0] = true;
+        break;
+    case TSTAT2:
+        _timerStatusRead[1] = true;
+        break;
+    case URX1:
+    case URX2: {
+        const int uart = (offset & 0xff0) == 0x900 ? 0 : 1;
+        const uint16_t base = uart ? URX2 : URX1;
+        _registers[base] = _uartReceiveReady[uart] ? 0x20 : 0x00;
+        _registers[base + 1] = _uartReceive[uart];
+        if (offset == base + 1) _uartReceiveReady[uart] = false;
+        break;
+    }
+    case UTX1:
+    case UTX2: {
+        const uint16_t base = (offset & 0xff0) == 0x900 ? UTX1 : UTX2;
+        _registers[base] = 0xe0; // FIFO empty, half, transmit available
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+uint8_t DragonBall::readByte(uint16_t offset) const {
+    if (offset >= 0x400 && offset < 0x450 && (offset & 7) == 1) {
+        // Port data: output pins read the latch, input pins the pin level.
+        const int port = (offset - 0x400) / 8;
+        const uint8_t direction = _registers[portOffset(port)];
+        const uint8_t input = portInput ? portInput(port) : 0xff;
+        return static_cast<uint8_t>((_registers[offset] & direction) | (input & ~direction));
+    }
+    return _registers[offset];
+}
+
+uint8_t DragonBall::read8(uint16_t offset) {
+    offset &= 0xfff;
+    readSpecial(offset);
+    const uint8_t value = readByte(offset);
+    if (onUnhandled && !isKnown(offset)) onUnhandled(offset, false, value, 1);
+    return value;
+}
+
+uint16_t DragonBall::read16(uint16_t offset) {
+    offset &= 0xffe;
+    readSpecial(offset);
+    readSpecial(offset + 1);
+    const uint16_t value = static_cast<uint16_t>(readByte(offset) << 8 | readByte(offset + 1));
+    if (onUnhandled && !isKnown(offset)) onUnhandled(offset, false, value, 2);
+    return value;
+}
+
+// ------------------------------------------------------------------ writing
+
+bool DragonBall::writeSpecial8(uint16_t offset, uint8_t value) {
+    switch (offset) {
+    case IVR:
+        _registers[IVR] = value & 0xf8;
+        return true;
+    case UTX1 + 1:
+    case UTX2 + 1:
+        if (onUartTransmit) onUartTransmit(offset == UTX1 + 1 ? 0 : 1, value);
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool DragonBall::writeSpecial16(uint16_t offset, uint16_t value) {
+    switch (offset) {
+    case ISR:
+    case ISR + 2: {
+        // Write 1 to clear edge-triggered external interrupts.
+        const uint32_t clear = offset == ISR ? uint32_t{value} << 16 : value;
+        constexpr uint32_t edgeSources = (1u << irqIrq1) | (1u << irqIrq2) | (1u << irqIrq3) | (1u << irqIrq6) |
+                                         (1u << irqInt0) | (1u << irqInt1) | (1u << irqInt2) | (1u << irqInt3) |
+                                         (1u << irqKeyboard);
+        _pending &= ~(clear & edgeSources);
+        _pending |= _externalLevel;
+        return true;
+    }
+    case IPR:
+    case IPR + 2:
+        return true;
+    case TSTAT1:
+    case TSTAT2: {
+        const int timer = offset == TSTAT1 ? 0 : 1;
+        if (_timerStatusRead[timer]) set16(offset, get16(offset) & value);
+        _timerStatusRead[timer] = false;
+        updateInterrupts();
+        return true;
+    }
+    case TCN1:
+    case TCN2:
+        return true; // read only
+    case RTCISR:
+        set16(RTCISR, get16(RTCISR) & ~value);
+        updateInterrupts();
+        return true;
+    case UTX1:
+    case UTX2:
+        if (onUartTransmit) onUartTransmit(offset == UTX1 ? 0 : 1, static_cast<uint8_t>(value));
+        return true;
+    case PLLFSR:
+        if (get16(PLLFSR) & 0x4000) return true; // PROT: frequency locked
+        set16(PLLFSR, static_cast<uint16_t>((get16(PLLFSR) & 0x8000) | (value & 0x4fff)));
+        updateClock();
+        return true;
+    case CSA:
+        set16(CSA, value);
+        if (value & 1) _bootMode = false;
+        return true;
+    default:
+        return false;
+    }
+}
+
+void DragonBall::write8(uint16_t offset, uint8_t value) {
+    offset &= 0xfff;
+    if (offset >= 0x100 && offset < 0x120) ++_chipSelectGeneration;
+    if (onUnhandled && !isKnown(offset)) onUnhandled(offset, true, value, 1);
+    if (writeSpecial8(offset, value)) return;
+    const uint16_t aligned = offset & 0xffe;
+    // Byte writes to word registers with side effects go through the word path.
+    if (aligned == ISR || aligned == ISR + 2 || aligned == TSTAT1 || aligned == TSTAT2 || aligned == RTCISR ||
+        aligned == PLLFSR || aligned == CSA) {
+        uint16_t word = get16(aligned);
+        if (offset & 1) word = static_cast<uint16_t>((word & 0xff00) | value);
+        else word = static_cast<uint16_t>((word & 0x00ff) | value << 8);
+        if (aligned == ISR || aligned == ISR + 2 || aligned == RTCISR) {
+            word = (offset & 1) ? value : static_cast<uint16_t>(value << 8);
+        }
+        writeSpecial16(aligned, word);
+        updateInterrupts();
+        return;
+    }
+    _registers[offset] = value;
+    if (aligned == PLLCR) updateClock();
+    if (offset >= 0x400 && offset < 0x450) portWritten(offset);
+    updateInterrupts();
+}
+
+void DragonBall::write16(uint16_t offset, uint16_t value) {
+    offset &= 0xffe;
+    if (offset >= 0x100 && offset < 0x120) ++_chipSelectGeneration;
+    if (onUnhandled && !isKnown(offset)) onUnhandled(offset, true, value, 2);
+    if (!writeSpecial16(offset, value)) {
+        set16(offset, value);
+        if (offset == PLLCR) updateClock();
+        if (offset >= 0x400 && offset < 0x450) {
+            portWritten(offset);
+            portWritten(offset + 1);
+        }
+    }
+    updateInterrupts();
+}
+
+void DragonBall::portWritten(uint16_t offset) {
+    const int port = (offset - 0x400) / 8;
+    const int reg = (offset - 0x400) % 8;
+    if (port >= portCount || reg > 1) return;
+    if (onPortOutput) {
+        const uint16_t base = portOffset(port);
+        const uint8_t direction = _registers[base];
+        const uint8_t value = static_cast<uint8_t>((_registers[base + 1] & direction) | ~direction);
+        onPortOutput(port, value, direction);
+    }
+}
+
+bool DragonBall::isKnown(uint16_t offset) const {
+    offset &= 0xfff;
+    for (const auto &entry : registerNames) {
+        if (offset >= entry.offset && offset < entry.offset + 4) return true;
+    }
+    return false;
+}
+
+// --------------------------------------------------------------- interrupts
+
+void DragonBall::setInterruptInput(int bit, bool active) {
+    const uint32_t mask = 1u << bit;
+    if (active) {
+        if (!(_externalLevel & mask)) _pending |= mask;
+        _externalLevel |= mask;
+    }
+    else {
+        _externalLevel &= ~mask;
+        // Level-triggered sources follow the input; edge ones stay latched.
+        const uint16_t icr = get16(ICR);
+        bool edge = false;
+        if (bit == irqIrq1) edge = icr & 0x0800;
+        else if (bit == irqIrq2) edge = icr & 0x0400;
+        else if (bit == irqIrq3) edge = icr & 0x0200;
+        else if (bit == irqIrq6) edge = icr & 0x0100;
+        if (!edge) _pending &= ~mask;
+    }
+    updateInterrupts();
+}
+
+void DragonBall::updateInterrupts() {
+    // Timers: compare flag with IRQEN.
+    const auto timerPending = [this](uint16_t control, uint16_t status) {
+        return (get16(control) & 0x0010) && (get16(status) & 0x0001);
+    };
+    if (timerPending(TCTL1, TSTAT1)) _pending |= 1u << irqTimer1;
+    else _pending &= ~(1u << irqTimer1);
+    if (timerPending(TCTL2, TSTAT2)) _pending |= 1u << irqTimer2;
+    else _pending &= ~(1u << irqTimer2);
+
+    const uint16_t rtcStatus = get16(RTCISR) & get16(RTCIENR);
+    if (rtcStatus & 0x003f) _pending |= 1u << irqRtc;
+    else _pending &= ~(1u << irqRtc);
+    if (rtcStatus & 0xff00) _pending |= 1u << irqRealTime;
+    else _pending &= ~(1u << irqRealTime);
+
+    set32(IPR, _pending);
+    set32(ISR, _pending & ~get32(IMR));
+}
+
+int DragonBall::interruptLevel() const {
+    const uint32_t active = _pending & ~get32(IMR) & 0x00ffffffu;
+    if (!active) return 0;
+    const uint16_t ilcr = get16(ILCR);
+    int level = 0;
+    for (int bit = 0; bit < 24; ++bit) {
+        if (!(active & (1u << bit))) continue;
+        int bitLevel = fixedLevel(bit);
+        if (bit == irqSpi1) bitLevel = (ilcr >> 12) & 7;
+        else if (bit == irqUart2) bitLevel = (ilcr >> 8) & 7;
+        else if (bit == irqPwm2) bitLevel = (ilcr >> 4) & 7;
+        else if (bit == irqTimer2) bitLevel = ilcr & 7;
+        if (bitLevel > level) level = bitLevel;
+    }
+    return level;
+}
+
+uint8_t DragonBall::interruptVector(int level) const {
+    const uint8_t ivr = _registers[IVR];
+    if (ivr == 0) return 0x0f; // uninitialized interrupt
+    return static_cast<uint8_t>(ivr | (level & 7));
+}
+
+// -------------------------------------------------------------------- timing
+
+void DragonBall::tickTimer(int index, int cycles) {
+    const uint16_t base = static_cast<uint16_t>(index ? TCTL2 : TCTL1);
+    const uint16_t control = get16(base);
+    if (!(control & 1)) return;
+    const int source = (control >> 1) & 7;
+    int64_t ticks = 0;
+    if (source == 1) ticks = cycles;
+    else if (source == 2) ticks = cycles; // divided by 16 below
+    else if (source >= 4) ticks = 0;      // CLK32 ticks come from tick()
+    else return;
+    int64_t divider = int64_t{get16(base + 2)} + 1;
+    if (source == 2) divider *= 16;
+    _timerPrescale[index] += ticks;
+    while (_timerPrescale[index] >= divider) {
+        _timerPrescale[index] -= divider;
+        uint16_t counter = get16(base + 8);
+        const uint16_t compare = get16(base + 4);
+        if (counter == compare) {
+            set16(base + 0xa, get16(base + 0xa) | 1);
+            counter = (control & 0x0100) ? static_cast<uint16_t>(counter + 1) : 0;
+        }
+        else {
+            ++counter;
+        }
+        set16(base + 8, counter);
+    }
+}
+
+void DragonBall::tickRtc() {
+    // One CLK32 tick: real-time interrupt taps and the 1 Hz counter.
+    const uint16_t control = get16(RTCCTL);
+    if (!(control & 0x0080)) return;
+    ++_rtcSubsecond;
+    uint16_t status = get16(RTCISR);
+    // RIS0 = 4 Hz ... RIS7 = 512 Hz.
+    for (int i = 0; i < 8; ++i) {
+        const uint32_t period = clock32 / (4u << i);
+        if (_rtcSubsecond % period == 0) status |= static_cast<uint16_t>(0x100 << i);
+    }
+    if (_rtcSubsecond >= clock32) {
+        _rtcSubsecond = 0;
+        status |= 0x0010; // 1 Hz
+        uint32_t time = get32(RTCTIME);
+        uint32_t seconds = time & 0x3f;
+        uint32_t minutes = (time >> 16) & 0x3f;
+        uint32_t hours = (time >> 24) & 0x1f;
+        if (++seconds >= 60) {
+            seconds = 0;
+            status |= 0x0002; // MIN
+            if (++minutes >= 60) {
+                minutes = 0;
+                status |= 0x0020; // HR
+                if (++hours >= 24) {
+                    hours = 0;
+                    status |= 0x0008; // DAY
+                    set16(DAYR, static_cast<uint16_t>((get16(DAYR) + 1) & 0x1ff));
+                }
+            }
+        }
+        set32(RTCTIME, (hours << 24) | (minutes << 16) | seconds);
+        if (get32(RTCTIME) == get32(RTCALRM)) status |= 0x0004;
+    }
+    set16(RTCISR, status);
+}
+
+void DragonBall::tick(int cycles) {
+    tickTimer(0, cycles);
+    tickTimer(1, cycles);
+    const int64_t period = _systemClock / clock32;
+    _clock32Accumulator += cycles;
+    bool changed = false;
+    while (_clock32Accumulator >= period) {
+        _clock32Accumulator -= period;
+        ++_clock32Ticks;
+        for (int index = 0; index < 2; ++index) {
+            const uint16_t base = static_cast<uint16_t>(index ? TCTL2 : TCTL1);
+            const uint16_t control = get16(base);
+            if ((control & 1) && ((control >> 1) & 7) >= 4) {
+                // Same counting as tickTimer with one prescaler input.
+                ++_timerPrescale[index];
+                const int64_t divider = int64_t{get16(base + 2)} + 1;
+                if (_timerPrescale[index] >= divider) {
+                    _timerPrescale[index] = 0;
+                    uint16_t counter = get16(base + 8);
+                    if (counter == get16(base + 4)) {
+                        set16(base + 0xa, get16(base + 0xa) | 1);
+                        counter = (control & 0x0100) ? static_cast<uint16_t>(counter + 1) : 0;
+                    }
+                    else {
+                        ++counter;
+                    }
+                    set16(base + 8, counter);
+                }
+            }
+        }
+        tickRtc();
+        changed = true;
+    }
+    if (changed || cycles) updateInterrupts();
+}
+
+void DragonBall::receiveUart(int uart, uint8_t value) {
+    uart &= 1;
+    _uartReceive[uart] = value;
+    _uartReceiveReady[uart] = true;
+}
+
+} // namespace matneo

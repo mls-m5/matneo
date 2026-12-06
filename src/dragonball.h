@@ -1,0 +1,227 @@
+#pragma once
+
+// On-chip peripherals of the Motorola MC68VZ328 (DragonBall VZ), registers at
+// $FFFFF000-$FFFFFFFF. Implemented as far as the Neo firmware needs them; the
+// rest is plain register storage with the reset values from the manual
+// (MC68VZ328UM, table 3-1). See docs/dragonball.md.
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <string>
+
+namespace matneo {
+
+namespace dragonball {
+
+constexpr uint32_t registerBase = 0xfffff000;
+
+// Interrupt sources: bit numbers in IMR/ISR/IPR.
+enum InterruptBit : int {
+    irqSpi2 = 0,
+    irqTimer1 = 1,
+    irqUart1 = 2,
+    irqWatchdog = 3,
+    irqRtc = 4,
+    irqTimer2 = 5,
+    irqKeyboard = 6,
+    irqPwm1 = 7,
+    irqInt0 = 8,
+    irqInt1 = 9,
+    irqInt2 = 10,
+    irqInt3 = 11,
+    irqUart2 = 12,
+    irqPwm2 = 13,
+    irqIrq1 = 16,
+    irqIrq2 = 17,
+    irqIrq3 = 18,
+    irqIrq6 = 19,
+    irqIrq5 = 20,
+    irqSpi1 = 21,
+    irqRealTime = 22,
+    irqEmulator = 23,
+};
+
+// Register offsets from $FFFFF000.
+enum Register : uint16_t {
+    SCR = 0x000,
+    PCR = 0x003,
+    IDR = 0x004,
+    CSGBA = 0x100,
+    CSGBB = 0x102,
+    CSGBC = 0x104,
+    CSGBD = 0x106,
+    CSUGBA = 0x108,
+    CSCR = 0x10a,
+    CSA = 0x110,
+    CSB = 0x112,
+    CSC = 0x114,
+    CSD = 0x116,
+    PLLCR = 0x200,
+    PLLFSR = 0x202,
+    PCTLR = 0x207,
+    IVR = 0x300,
+    ICR = 0x302,
+    IMR = 0x304,
+    ISR = 0x30c,
+    IPR = 0x310,
+    ILCR = 0x314,
+    PADIR = 0x400,
+    PBDIR = 0x408,
+    PCDIR = 0x410,
+    PDDIR = 0x418,
+    PDPOL = 0x41c,
+    PDIRQEN = 0x41d,
+    PDKBEN = 0x41e,
+    PDIRQEG = 0x41f,
+    PEDIR = 0x420,
+    PFDIR = 0x428,
+    PGDIR = 0x430,
+    PJDIR = 0x438,
+    PKDIR = 0x440,
+    PMDIR = 0x448,
+    TCTL1 = 0x600,
+    TPRER1 = 0x602,
+    TCMP1 = 0x604,
+    TCR1 = 0x606,
+    TCN1 = 0x608,
+    TSTAT1 = 0x60a,
+    TCTL2 = 0x610,
+    TCN2 = 0x618,
+    TSTAT2 = 0x61a,
+    SPIRXD = 0x700,
+    SPITXD = 0x702,
+    SPICONT1 = 0x704,
+    SPIINTCS = 0x706,
+    SPIDATA2 = 0x800,
+    SPICONT2 = 0x802,
+    USTCNT1 = 0x900,
+    UBAUD1 = 0x902,
+    URX1 = 0x904,
+    UTX1 = 0x906,
+    UMISC1 = 0x908,
+    USTCNT2 = 0x910,
+    URX2 = 0x914,
+    UTX2 = 0x916,
+    RTCTIME = 0xb00,
+    RTCALRM = 0xb04,
+    WATCHDOG = 0xb0a,
+    RTCCTL = 0xb0c,
+    RTCISR = 0xb0e,
+    RTCIENR = 0xb10,
+    DAYR = 0xb1a,
+};
+
+// GPIO ports in register order (A at $400, B at $408 ... M at $448).
+enum Port : int {
+    portA,
+    portB,
+    portC,
+    portD,
+    portE,
+    portF,
+    portG,
+    portJ,
+    portK,
+    portM,
+    portCount,
+};
+
+std::string registerName(uint16_t offset);
+
+// One programmed chip-select signal (group x, signal 0 or 1).
+struct ChipSelect {
+    uint32_t base = 0;
+    uint32_t size = 0;
+    bool enabled = false;
+};
+
+} // namespace dragonball
+
+class DragonBall {
+public:
+    // Called when the CPU writes a port data or direction register; `value` is
+    // what the port drives (outputs from the data register, inputs as 1).
+    std::function<void(int port, uint8_t value, uint8_t direction)> onPortOutput;
+    // Level of the input pins of a port (1 = high). Default: all high.
+    std::function<uint8_t(int port)> portInput;
+    // Bytes the CPU sends on UART 1 and 2 (the IR port is one of them).
+    std::function<void(int uart, uint8_t value)> onUartTransmit;
+    // Trace of register accesses that are not implemented (for the logs).
+    std::function<void(uint16_t offset, bool write, uint32_t value, int size)> onUnhandled;
+
+    DragonBall();
+    void reset();
+
+    uint8_t read8(uint16_t offset);
+    uint16_t read16(uint16_t offset);
+    void write8(uint16_t offset, uint8_t value);
+    void write16(uint16_t offset, uint16_t value);
+    uint8_t peek8(uint16_t offset) const { return _registers[offset & 0xfff]; }
+
+    // Advance the timers, RTC and PLL status by `cycles` system clocks.
+    void tick(int cycles);
+
+    // External interrupt inputs (IRQ1-6, INT0-3) by interrupt bit.
+    void setInterruptInput(int bit, bool active);
+
+    // Highest pending unmasked level (0 = none) and its vector.
+    int interruptLevel() const;
+    uint8_t interruptVector(int level) const;
+
+    // Chip-select decoding. `boot` is true until group A is programmed: then
+    // CSA0 answers every address outside the register space.
+    bool bootMode() const { return _bootMode; }
+    dragonball::ChipSelect chipSelect(int group, int signal) const;
+    // Changes whenever a chip-select register is written.
+    uint32_t chipSelectGeneration() const { return _chipSelectGeneration; }
+
+    uint32_t systemClock() const { return _systemClock; }
+    uint8_t portData(int port) const;
+    uint8_t portDirection(int port) const { return _registers[portOffset(port)]; }
+
+    // Bytes received on a UART (from the IR side or a test).
+    void receiveUart(int uart, uint8_t value);
+
+private:
+    static uint16_t portOffset(int port);
+    uint16_t get16(uint16_t offset) const {
+        return static_cast<uint16_t>(_registers[offset] << 8 | _registers[offset + 1]);
+    }
+    uint32_t get32(uint16_t offset) const { return uint32_t{get16(offset)} << 16 | get16(offset + 2); }
+    void set16(uint16_t offset, uint16_t value) {
+        _registers[offset] = static_cast<uint8_t>(value >> 8);
+        _registers[offset + 1] = static_cast<uint8_t>(value);
+    }
+    void set32(uint16_t offset, uint32_t value) {
+        set16(offset, static_cast<uint16_t>(value >> 16));
+        set16(offset + 2, static_cast<uint16_t>(value));
+    }
+
+    bool writeSpecial16(uint16_t offset, uint16_t value);
+    bool writeSpecial8(uint16_t offset, uint8_t value);
+    void readSpecial(uint16_t offset);
+    uint8_t readByte(uint16_t offset) const;
+    void portWritten(uint16_t offset);
+    void updateInterrupts();
+    void updateClock();
+    void tickTimer(int index, int cycles);
+    void tickRtc();
+    bool isKnown(uint16_t offset) const;
+
+    std::array<uint8_t, 0x1000> _registers{};
+    uint32_t _pending = 0;      // IPR: raw pending sources
+    uint32_t _externalLevel = 0; // level-triggered external inputs
+    bool _bootMode = true;
+    uint32_t _chipSelectGeneration = 0;
+    uint32_t _systemClock = 33161216;
+    int64_t _clock32Accumulator = 0; // system clocks towards the next CLK32 tick
+    uint32_t _clock32Ticks = 0;
+    std::array<int64_t, 2> _timerPrescale{};
+    std::array<bool, 2> _timerStatusRead{};
+    uint32_t _rtcSubsecond = 0; // CLK32 ticks within the current second
+    std::array<uint8_t, 2> _uartReceive{};
+    std::array<bool, 2> _uartReceiveReady{};
+};
+
+} // namespace matneo

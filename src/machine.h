@@ -1,0 +1,124 @@
+#pragma once
+
+// The AlphaSmart Neo: DragonBall VZ, 512 KiB SRAM on CSB0, NOR flash on CSA0,
+// two LCD controllers on CSC0/CSC1, USB controller on CSD0, keyboard matrix
+// on ports B/C/D/K. See docs/hardware.md.
+
+#include "cpu.h"
+#include "dragonball.h"
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace matneo {
+
+namespace machine {
+
+constexpr uint32_t ramSize = 0x80000;
+constexpr int keyRows = 16;
+constexpr int keyColumns = 8;
+
+// Devices on the chip selects, for logging and decoding.
+enum class Device : uint8_t {
+    None,
+    Ram,
+    Flash,
+    LcdRight, // CSC0
+    LcdLeft,  // CSC1
+    Usb,      // CSD0
+    Registers,
+};
+
+const char *deviceName(Device device);
+
+} // namespace machine
+
+// Memory-mapped device on a chip select. Offsets are relative to its base.
+class IDevice {
+public:
+    virtual ~IDevice() = default;
+    virtual uint8_t read8(uint32_t offset) = 0;
+    virtual uint16_t read16(uint32_t offset) {
+        return static_cast<uint16_t>(read8(offset) << 8 | read8(offset + 1));
+    }
+    virtual void write8(uint32_t offset, uint8_t value) = 0;
+    virtual void write16(uint32_t offset, uint16_t value) {
+        write8(offset, static_cast<uint8_t>(value >> 8));
+        write8(offset + 1, static_cast<uint8_t>(value));
+    }
+};
+
+class Machine final : public ICpuBus {
+public:
+    // Log lines about unmapped or unimplemented accesses.
+    std::function<void(const std::string &)> onLog;
+
+    Machine();
+    Machine(const Machine &) = delete;
+    Machine &operator=(const Machine &) = delete;
+
+    // The flash contents (4 MiB at $400000). Takes effect immediately.
+    void setFlash(std::vector<uint8_t> image);
+    // Attach the devices on CSA (flash), CSC (LCD halves) and CSD (USB).
+    void attach(machine::Device device, IDevice *implementation);
+
+    // Hardware reset: peripherals to reset values, CPU reset exception.
+    void reset();
+
+    // Run one CPU instruction and advance the peripherals. Returns cycles.
+    int step();
+    // Run at least `cycles` system clock cycles.
+    void run(int64_t cycles);
+
+    // Key matrix: row 0-15, column 0-7.
+    void setKey(int row, int column, bool down);
+    bool keyDown(int row, int column) const;
+
+    Cpu &cpu() { return _cpu; }
+    DragonBall &dragonBall() { return _dragonBall; }
+    std::vector<uint8_t> &ram() { return _ram; }
+    std::vector<uint8_t> &flash() { return _flash; }
+    uint64_t cycles() const { return _cycles; }
+
+    // Side-effect free read for debuggers and tests.
+    uint8_t peek8(uint32_t address) const;
+    uint32_t peek32(uint32_t address) const;
+
+    machine::Device decode(uint32_t address, uint32_t &offset) const;
+
+    // ICpuBus
+    uint8_t read8(uint32_t address) override;
+    uint16_t read16(uint32_t address) override;
+    void write8(uint32_t address, uint8_t value) override;
+    void write16(uint32_t address, uint16_t value) override;
+    uint8_t interruptVector(int level) override { return _dragonBall.interruptVector(level); }
+    void resetDevices() override {}
+
+private:
+    struct Window {
+        uint32_t base = 0;
+        uint32_t size = 0;
+        machine::Device device = machine::Device::None;
+    };
+
+    void updateMap() const;
+    uint8_t keyboardColumns() const;
+    void log(const std::string &text);
+    void unmapped(uint32_t address, bool write, uint32_t value, int size);
+
+    Cpu _cpu{*this};
+    DragonBall _dragonBall;
+    std::vector<uint8_t> _ram = std::vector<uint8_t>(machine::ramSize);
+    std::vector<uint8_t> _flash = std::vector<uint8_t>(0x400000, 0xff);
+    std::array<IDevice *, 7> _devices{};
+    std::array<uint8_t, machine::keyRows> _keys{}; // bit per column, 1 = down
+    mutable std::array<Window, 5> _windows{};
+    mutable uint32_t _mapGeneration = ~0u;
+    uint64_t _cycles = 0;
+    int _unmappedLogged = 0;
+};
+
+} // namespace matneo
