@@ -69,6 +69,14 @@ const char *layoutName(KeyboardLayout layout);
  * the Swedish layout. Dead keys are not used: ´ ` ¨ ^ ~ type themselves. */
 uint8_t layoutCharacter(KeyboardLayout layout, uint16_t keyEvent);
 
+/* The reverse: the key events (logical key | modifier bits) that type `c` on
+ * a computer set to `layout` (for Send over USB, docs/editor.md). Writes up
+ * to 4 events to `events` and returns how many, 0 if the layout cannot type
+ * it. Dead keys (Swedish ´ ` ¨ ^ ~) are followed by Space so they type
+ * themselves; accented letters the layout has no key for are composed from a
+ * dead key and the letter (é = ´ e). AltGr characters use NEO_MOD_OPTION. */
+int layoutKeysFor(KeyboardLayout layout, uint8_t c, uint16_t events[4]);
+
 #ifdef __cplusplus
 }
 #endif

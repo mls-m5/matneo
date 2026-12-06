@@ -319,6 +319,23 @@ if(NOT EMSCRIPTEN)
             --type "12:keep me" --usb-enumerate 16 --usb-install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp
             --usb-remove 0xFF71 --usb-expect-no-applet FF71 --usb-expect-file "keep me")
         set_tests_properties(usb_remove_applet PROPERTIES SKIP_RETURN_CODE 77)
+        # Send with the computer's layout (docs/editor.md): "smörgås @ 1+1=2"
+        # typed with the Neo's Swedish layout, the USB cable in, Send. A
+        # Swedish PC (decoded by tools/hid_decode.py) gets the same text...
+        add_test(NAME applet_editor_send_swedish COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/hid_decode.py" --layout swedish --expect "smörgås @ 1+1=2"
+            -- $<TARGET_FILE:matneo-check> --seconds 34 ${open_editor} --type 17.5:sm --press "18:;" --press 18.25:R --press 18.5:G
+            --press "18.75:[" --press 19:S --press 19.25:Space --hold 19.5:0.3:Option --press 19.55:2
+            --press 20:Space --press 20.25:1 --press 20.5:- --press 20.75:1 --hold "21:0.3:Left Shift"
+            --press 21.05:0 --press 21.5:2 --usb-enumerate 23 --usb-keyboard 10
+            --press 29:Send --usb-verbose)
+        # ...and after Cmd-K a US PC gets what a US layout can type.
+        add_test(NAME applet_editor_send_us COMMAND matneo-check --seconds 34 ${open_editor} --type 17.5:sm --press "18:;" --press 18.25:R --press 18.5:G
+            --press "18.75:[" --press 19:S --press 19.25:Space --hold 19.5:0.3:Option --press 19.55:2
+            --press 20:Space --press 20.25:1 --press 20.5:- --press 20.75:1 --hold "21:0.3:Left Shift"
+            --press 21.05:0 --press 21.5:2 --usb-enumerate 23 --usb-keyboard 10
+            --hold 27:0.3:Command --press 27.05:K --press 29:Send --usb-expect-file "smrgs @ 1+1=2")
+        set_tests_properties(applet_editor_send_swedish applet_editor_send_us PROPERTIES SKIP_RETURN_CODE 77)
         # IR Terminal (docs/ir-terminal.md) on two Neos facing each other
         # (--ir-peer); both open it from the applet menu.
         set(open_irterm --ir-peer --applet "${CMAKE_CURRENT_BINARY_DIR}/irterm.os3kapp"

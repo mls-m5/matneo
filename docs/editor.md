@@ -24,6 +24,8 @@ changes), the layout and the text length.
 | Backspace, Delete | delete before/at the cursor |
 | File 1 - File 8 | save the file and open another |
 | Cmd-L | switch the layout between Swedish and US |
+| Cmd-K | the computer's layout for Send over USB: Swedish or US |
+| Send | with the USB cable in: type the open file into the computer |
 | Esc | save and leave (to the applet menu) |
 | Applets | the applet menu (handled by the OS) |
 
@@ -79,6 +81,40 @@ folder itself; an applet's file ids are 1, 2, ... in its own folder.
 `matneo-check --files` prints this table (folder by folder, with the start
 of each text).
 
+## Send to a computer
+
+With the USB cable in, the Neo is the computer's keyboard (keyboard mode,
+[usb-transfer.md](usb-transfer.md)). The stock Send types a file as key
+presses on a US keyboard, which goes wrong when the computer uses another
+layout. matneo Edit's Send types for the computer's layout instead (Cmd-K
+chooses it, the status row shows "USB PC:Swedish"):
+
+- `layoutKeysFor` (keyboard_layout.c) turns each character into the key
+  events that type it on that layout: `ö` is the key right of L, `@` is AltGr
+  2 on a Swedish computer and Shift 2 on a US one. Swedish dead keys
+  (´ ` ¨ ^ ~) are followed by Space, and letters without their own key are
+  composed (`é` = ´ then e). Characters the layout cannot type are skipped.
+- AltGr is sent as Ctrl+Alt, which Windows treats as AltGr; the Neo has no
+  key for Right Alt. On Linux usually only Right Alt is AltGr, so there the
+  AltGr characters (`@ £ $ { [ ] } \`) may not arrive. Not yet tried on a
+  real computer: the tests decode the reports as Windows would.
+- Other keys pass through by position, which is right when the Neo's layout
+  (Cmd-L) is the computer's.
+
+How it works (OS 3.14; message facts from betawise
+`research/usb/native-usb.md`, checked here with `--messages` and
+`--usb-verbose`): in keyboard mode the foreground applet gets the USB
+messages. `MSG_USB_PLUG` ($30001) is answered with $11 (keep the editor's
+screen). The Send key arrives as `MSG_USB_KEY_DOWN` ($3001E, a
+`NeoUsbRequest` whose input is the key event); the editor answers 3 with up
+to 32 key events in the output buffer, and again on every
+`MSG_USB_SEND_POLL` ($30007) until the text is done. The OS types queued
+events by key position and keeps each key down until its release event
+(key | $80), and it ignores the modifier bits of an event: modifiers are
+sent as presses of the modifier keys themselves (Left Shift $08, Ctrl $4D,
+Option $26 = HID Left Alt). The OS copies reply-3 events into a small stack
+queue, so the editor sends them in chunks.
+
 ## How it gets the keys
 
 The OS's event loop normally translates typing keys with its own layout and
@@ -114,6 +150,11 @@ applet (`$417B50`). The Applets key never reaches the applet.
 - `applet_editor_files`: "ett" in File 1, File 2 key, "tva", Esc; the
   `--files` listing must show both texts in matneo Edit's folder. Saves the
   state (RAM and flash) with `--save-state`.
+- `applet_editor_send_swedish`: types "smörgås @ 1+1=2", plugs the USB cable
+  in and presses Send; `tools/hid_decode.py` decodes the keyboard reports as a
+  Swedish Windows computer and must get the same text.
+- `applet_editor_send_us`: the same after Cmd-K (US computer): "smrgs @ 1+1=2"
+  (a US layout has no å or ö).
 - `applet_editor_reboot`: starts from that state (`--load-state`, a reset
   with the RAM kept), opens the editor and presses File 1: "ett" comes from
   the file system (`test/expected/editor-reboot.png`).
