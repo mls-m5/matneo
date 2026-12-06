@@ -116,4 +116,37 @@ TEST_CASE("Swedish layout puts å ä ö on the keys right of P and L") {
     EXPECT_EQ(layoutCharacter(LAYOUT_US, 0x4b), 0); // Up arrow
 }
 
+TEST_CASE("layoutKeysFor: characters to key events for the computer's layout") {
+    uint16_t keys[4];
+    // Swedish: å ä ö on their own keys, AltGr as Option, Shift for =.
+    EXPECT_EQ(layoutKeysFor(LAYOUT_SWEDISH, 0xF6, keys), 1); // ö
+    EXPECT_EQ(int{keys[0]}, int{0x14});
+    EXPECT_EQ(layoutKeysFor(LAYOUT_SWEDISH, 0xE5, keys), 1); // å
+    EXPECT_EQ(int{keys[0]}, int{0x02});
+    EXPECT_EQ(layoutKeysFor(LAYOUT_SWEDISH, '@', keys), 1);
+    EXPECT_EQ(int{keys[0]}, int{0x37 | NEO_MOD_OPTION});
+    EXPECT_EQ(layoutKeysFor(LAYOUT_SWEDISH, '=', keys), 1);
+    EXPECT_EQ(int{keys[0]}, int{0x33 | NEO_MOD_LEFT_SHIFT});
+    EXPECT_EQ(layoutKeysFor(LAYOUT_SWEDISH, '+', keys), 1);
+    EXPECT_EQ(int{keys[0]}, int{0x28});
+    // Dead keys type themselves with Space; é is ´ then e.
+    EXPECT_EQ(layoutKeysFor(LAYOUT_SWEDISH, '^', keys), 2);
+    EXPECT_EQ(int{keys[0]}, int{0x00 | NEO_MOD_LEFT_SHIFT});
+    EXPECT_EQ(int{keys[1]}, int{NEO_KEY_SPACE});
+    EXPECT_EQ(layoutKeysFor(LAYOUT_SWEDISH, 0xE9, keys), 2); // é
+    EXPECT_EQ(int{keys[0]}, int{0x25});
+    EXPECT_EQ(int{keys[1]}, int{0x20});
+    EXPECT_EQ(layoutKeysFor(LAYOUT_SWEDISH, '\r', keys), 1);
+    EXPECT_EQ(int{keys[0]}, int{NEO_KEY_ENTER});
+    // US: no ö; @ is Shift 2; round trip through layoutCharacter.
+    EXPECT_EQ(layoutKeysFor(LAYOUT_US, 0xF6, keys), 0);
+    EXPECT_EQ(layoutKeysFor(LAYOUT_US, '@', keys), 1);
+    EXPECT_EQ(int{keys[0]}, int{0x37 | NEO_MOD_LEFT_SHIFT});
+    for (int c = 0x20; c < 0x7f; ++c) {
+        if (layoutKeysFor(LAYOUT_US, static_cast<uint8_t>(c), keys) == 1) {
+            EXPECT_EQ(layoutCharacter(LAYOUT_US, keys[0]), c);
+        }
+    }
+}
+
 TEST_SUIT_END

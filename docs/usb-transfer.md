@@ -27,7 +27,12 @@ at all (the Neo's firmware has no Swedish keyboard table). Work-arounds:
 
 - switch the computer to the same layout as the Neo (English UK/US) while
   sending, or
-- use direct mode, which does not involve layouts at all.
+- use direct mode, which does not involve layouts at all, or
+- send from **matneo Edit** (our applet), whose Send key types for the
+  computer's layout: it picks, per character, the key position and
+  modifiers that produce that character on a Swedish (or US) computer,
+  including å ä ö, AltGr characters and dead keys. See
+  [editor.md](editor.md#send-to-a-computer). Tested in the emulator only.
 
 ### Direct mode (layout independent)
 
@@ -63,6 +68,11 @@ back unchanged on export (tested in the emulator, `usb_import_export`).
   So Send capture in matneo also gives the right ASCII text whatever your PC's
   layout is. Only characters the Neo cannot type on a US keyboard (å, ä, ö)
   are missing.
+- **matneo Edit's Send** types for the computer's layout (Cmd-K: Swedish or
+  US): "smörgås @ 1+1=2" should arrive as written on a Swedish PC (tested in
+  the emulator, not yet on a real Neo); `tools/hid_decode.py --layout swedish` decodes the emulator's
+  reports the same way a Swedish computer would (test
+  `applet_editor_send_swedish`).
 
 
 ## In matneo

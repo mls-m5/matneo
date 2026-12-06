@@ -50,6 +50,65 @@ static int isLetter(uint8_t c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0xC0;
 }
 
+/* A key that types `c` without dead-key handling, or 0. */
+static uint16_t directKey(KeyboardLayout layout, uint8_t c) {
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
+        const KeyCharacters *entry = &keys[i];
+        if (layout == LAYOUT_SWEDISH) {
+            if (entry->swedish == c) return entry->key;
+            if (entry->swedishShift == c) return (uint16_t)(entry->key | NEO_MOD_LEFT_SHIFT);
+            if (entry->swedishOption && entry->swedishOption == c) return (uint16_t)(entry->key | NEO_MOD_OPTION);
+        }
+        else {
+            if ((uint8_t)entry->us == c) return entry->key;
+            if ((uint8_t)entry->usShift == c) return (uint16_t)(entry->key | NEO_MOD_LEFT_SHIFT);
+        }
+    }
+    return 0;
+}
+
+static int isSwedishDeadKey(uint8_t c) {
+    return c == 0xB4 || c == '`' || c == 0xA8 || c == '^' || c == '~';
+}
+
+/* Latin-1 letters made with a dead key on a Swedish keyboard: the letter,
+ * its dead key and its base letter. */
+static const struct {
+    uint8_t letter, dead, base;
+} composed[] = {
+    {0xE1, 0xB4, 'a'}, {0xE9, 0xB4, 'e'}, {0xED, 0xB4, 'i'}, {0xF3, 0xB4, 'o'}, {0xFA, 0xB4, 'u'}, {0xFD, 0xB4, 'y'},
+    {0xC1, 0xB4, 'A'}, {0xC9, 0xB4, 'E'}, {0xCD, 0xB4, 'I'}, {0xD3, 0xB4, 'O'}, {0xDA, 0xB4, 'U'}, {0xDD, 0xB4, 'Y'},
+    {0xE0, '`', 'a'},  {0xE8, '`', 'e'},  {0xEC, '`', 'i'},  {0xF2, '`', 'o'},  {0xF9, '`', 'u'},
+    {0xC0, '`', 'A'},  {0xC8, '`', 'E'},  {0xCC, '`', 'I'},  {0xD2, '`', 'O'},  {0xD9, '`', 'U'},
+    {0xE2, '^', 'a'},  {0xEA, '^', 'e'},  {0xEE, '^', 'i'},  {0xF4, '^', 'o'},  {0xFB, '^', 'u'},
+    {0xC2, '^', 'A'},  {0xCA, '^', 'E'},  {0xCE, '^', 'I'},  {0xD4, '^', 'O'},  {0xDB, '^', 'U'},
+    {0xEB, 0xA8, 'e'}, {0xEF, 0xA8, 'i'}, {0xFC, 0xA8, 'u'}, {0xFF, 0xA8, 'y'},
+    {0xCB, 0xA8, 'E'}, {0xCF, 0xA8, 'I'}, {0xDC, 0xA8, 'U'},
+    {0xF1, '~', 'n'},  {0xD1, '~', 'N'},  {0xE3, '~', 'a'},  {0xF5, '~', 'o'},
+};
+
+int layoutKeysFor(KeyboardLayout layout, uint8_t c, uint16_t events[4]) {
+    if (c == '\r' || c == '\n') {
+        events[0] = NEO_KEY_ENTER;
+        return 1;
+    }
+    if (layout == LAYOUT_SWEDISH) {
+        if (isSwedishDeadKey(c)) {
+            events[0] = directKey(layout, c);
+            events[1] = NEO_KEY_SPACE;
+            return events[0] ? 2 : 0;
+        }
+        for (unsigned i = 0; i < sizeof composed / sizeof composed[0]; ++i) {
+            if (composed[i].letter != c) continue;
+            events[0] = directKey(layout, composed[i].dead);
+            events[1] = directKey(layout, composed[i].base);
+            return events[0] && events[1] ? 2 : 0;
+        }
+    }
+    events[0] = directKey(layout, c);
+    return events[0] ? 1 : 0;
+}
+
 uint8_t layoutCharacter(KeyboardLayout layout, uint16_t keyEvent) {
     if (keyEvent & (NEO_MOD_KEY_UP | NEO_MOD_CTRL | NEO_MOD_CMD)) return 0;
     const uint8_t key = (uint8_t)(keyEvent & 0xFF);

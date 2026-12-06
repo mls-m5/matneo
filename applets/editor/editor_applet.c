@@ -35,7 +35,12 @@ static int currentFile = 0;               /* 0..7 */
 static int fileId = 0;                    /* OS id of the current file, 0 = none */
 static uint32_t cursors[fileCount];       /* cursor per file while the applet runs */
 static int unsavedEdits = 0;
-static const char *message = 0;           /* shown once on the status row */
+static const char *statusMessage = 0;     /* shown once on the status row */
+static KeyboardLayout pcLayout = LAYOUT_SWEDISH; /* the computer's layout for Send */
+static int usbAttached = 0;
+static uint32_t sendPosition = 0;         /* next character Send types */
+static int sending = 0;
+enum { sendChunk = 32 }; /* key events per reply 3: the OS copies them into a small stack queue */
 
 /* The OS id of file `slot` (0..7), creating "File n" when it is missing. */
 static int findOrCreateFile(int slot) {
@@ -67,7 +72,7 @@ static void loadFile(int slot) {
         FileClose();
     }
     else {
-        message = "No file space";
+        statusMessage = "No file space";
     }
     editorSetText(&editor, text, length);
     editor.cursor = cursors[slot] <= length ? cursors[slot] : length;
@@ -94,7 +99,7 @@ static void saveFile(void) {
         unsavedEdits = 0;
     }
     else {
-        message = "Could not save!";
+        statusMessage = "Could not save!";
     }
 }
 
@@ -133,10 +138,14 @@ static void drawStatus(void) {
     at = appendNumber(line, at, (uint32_t)currentFile + 1);
     at = append(line, at, editor.modified ? "* " : "  ");
     at = append(line, at, layoutName(layout));
+    if (usbAttached) {
+        at = append(line, at, " USB PC:");
+        at = append(line, at, layoutName(pcLayout));
+    }
     at = append(line, at, "  ");
-    if (message) {
-        at = append(line, at, message);
-        message = 0;
+    if (statusMessage) {
+        at = append(line, at, statusMessage);
+        statusMessage = 0;
     }
     else {
         at = appendNumber(line, at, editor.length);
@@ -166,6 +175,12 @@ static uint32_t handleKey(uint16_t event) {
     const uint8_t key = (uint8_t)event;
     if ((event & NEO_MOD_CMD) && key == 0x13) { /* Cmd-L */
         layout = (KeyboardLayout)((layout + 1) % LAYOUT_COUNT);
+        draw();
+        return NEO_REPLY_NONE;
+    }
+    if ((event & NEO_MOD_CMD) && key == 0x12) { /* Cmd-K: the computer's layout for Send */
+        pcLayout = (KeyboardLayout)((pcLayout + 1) % LAYOUT_COUNT);
+        statusMessage = pcLayout == LAYOUT_SWEDISH ? "Send for a Swedish PC" : "Send for a US PC";
         draw();
         return NEO_REPLY_NONE;
     }
@@ -213,13 +228,94 @@ static uint32_t handleKey(uint16_t event) {
     default: {
         const uint8_t c = layoutCharacter(layout, event);
         if (!c) return NEO_REPLY_NONE;
-        if (!editorInsert(&editor, (char)c)) message = "The file is full";
+        if (!editorInsert(&editor, (char)c)) statusMessage = "The file is full";
         break;
     }
     }
     if (editor.modified && ++unsavedEdits >= editsPerSave) saveFile();
     draw();
     return NEO_REPLY_NONE;
+}
+
+/* Fills the request's output with the key events of the next characters. */
+static uint32_t sendMore(struct NeoUsbRequest *request) {
+    uint16_t *out = (uint16_t *)request->output;
+    uint32_t count = 0;
+    uint32_t capacity = request->outputCapacity / 2;
+    if (capacity > sendChunk) capacity = sendChunk;
+    /* The OS types queued events by key position and holds each key until
+     * its release event; the modifier bits of an event are ignored, so the
+     * modifier keys are pressed and released around the key (Left Shift $08,
+     * Ctrl $4D, Option $26 = HID Left Alt). AltGr characters become Ctrl+Alt,
+     * which Windows reads as AltGr: the Neo has no key for Right Alt. */
+    static const struct {
+        uint16_t bit;
+        uint8_t key;
+    } modifierKeys[] = {{NEO_MOD_LEFT_SHIFT, 0x08}, {NEO_MOD_CTRL, 0x4D}, {NEO_MOD_OPTION, 0x26}};
+    while (sendPosition < editor.length && count + 2 * 8 <= capacity) {
+        uint16_t events[4];
+        const int n = layoutKeysFor(pcLayout, (uint8_t)text[sendPosition++], events);
+        for (int i = 0; i < n; ++i) {
+            if (events[i] & NEO_MOD_OPTION) events[i] |= NEO_MOD_CTRL;
+            for (unsigned m = 0; m < 3; ++m) {
+                if (events[i] & modifierKeys[m].bit) out[count++] = modifierKeys[m].key;
+            }
+            out[count++] = (uint8_t)events[i];
+            out[count++] = (uint16_t)((uint8_t)events[i] | NEO_MOD_KEY_UP);
+            for (int m = 2; m >= 0; --m) {
+                if (events[i] & modifierKeys[m].bit) out[count++] = (uint16_t)(modifierKeys[m].key | NEO_MOD_KEY_UP);
+            }
+        }
+    }
+    if (sendPosition >= editor.length && count == 0) {
+        sending = 0;
+        statusMessage = "Sent";
+        draw();
+        return 0;
+    }
+    request->outputLength = count * 2;
+    return NEO_USB_REPLY_KEYS;
+}
+
+/* USB keyboard mode: the Neo is the computer's keyboard. Keys pass through
+ * by position (right when the Neo and the computer use the same layout);
+ * Send types the open file with key events for the computer's layout. */
+static uint32_t handleUsb(uint32_t code, struct NeoUsbRequest *request) {
+    switch (code) {
+    case MSG_USB_PLUG:
+        usbAttached = 1;
+        sending = 0;
+        statusMessage = "USB: Send types, Cmd-K PC layout";
+        draw();
+        return NEO_USB_REPLY_NO_SCREEN;
+    case MSG_USB_UNPLUG:
+        usbAttached = 0;
+        sending = 0;
+        draw();
+        return 0;
+    case MSG_USB_KEY_DOWN: {
+        const uint16_t event = request->inputLength >= 2 ? *(const uint16_t *)request->input : 0;
+        const uint8_t key = (uint8_t)event;
+        if ((event & NEO_MOD_CMD) && key == 0x12) { /* Cmd-K: the computer's layout */
+            pcLayout = (KeyboardLayout)((pcLayout + 1) % LAYOUT_COUNT);
+            draw();
+            return 1; /* not passed on */
+        }
+        if (key == NEO_KEY_SEND && !(event & (NEO_MOD_CMD | NEO_MOD_CTRL))) {
+            sendPosition = 0;
+            sending = 1;
+            statusMessage = "Sending...";
+            draw();
+            return sendMore(request);
+        }
+        return 0;
+    }
+    case MSG_USB_SEND_POLL:
+    case MSG_USB_SEND_DRAINED:
+        return sending ? sendMore(request) : 0;
+    default:
+        return 0;
+    }
 }
 
 void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
@@ -254,6 +350,14 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
         break;
     case MSG_CHAR: /* only without release events */
         if (editorInsert(&editor, (char)param)) draw();
+        break;
+    case MSG_USB_PLUG:
+    case MSG_USB_KEY_DOWN:
+    case MSG_USB_KEY_UP:
+    case MSG_USB_SEND_POLL:
+    case MSG_USB_SEND_DRAINED:
+    case MSG_USB_UNPLUG:
+        *status = handleUsb(message, (struct NeoUsbRequest *)param);
 
         break;
     default:
