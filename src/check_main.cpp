@@ -1,14 +1,16 @@
 // matneo-check: runs the firmware headless and reports what happened.
 //
-//   matneo-check [--dump DIR] [--seconds S] [--trace N] [--log N]
+//   matneo-check [--dump DIR] [--seconds S] [--trace N] [--log N] [--screen FILE.png]
 //
 // --dump     the backup directory with the firmware (default: the build's MATNEO_DUMP_DIR)
 // --seconds  emulated seconds to run (default 2)
 // --trace    print the last N instructions (pc and opcode) at the end
 // --log      print at most N log lines (unmapped accesses, unknown registers)
+// --screen   write the LCD as a PNG (3x scale) at the end
 
+#include "emulator_session.h"
 #include "firmware.h"
-#include "machine.h"
+#include "png_writer.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -26,35 +28,6 @@ using namespace matneo;
 
 namespace {
 
-// Counts accesses to a device that is not emulated yet.
-class AccessCounter final : public IDevice {
-public:
-    explicit AccessCounter(const char *name) : _name(name) {}
-    uint8_t read8(uint32_t offset) override {
-        ++reads[offset];
-        return 0xff;
-    }
-    void write8(uint32_t offset, uint8_t value) override {
-        ++writes[offset];
-        if (writeLog.size() < 64) writeLog.push_back(static_cast<uint16_t>((offset & 0xff) << 8 | value));
-    }
-    void print() const {
-        if (reads.empty() && writes.empty()) return;
-        std::printf("%s:", _name);
-        for (const auto &[offset, count] : reads) std::printf(" r[%X]=%d", offset, count);
-        for (const auto &[offset, count] : writes) std::printf(" w[%X]=%d", offset, count);
-        std::printf("\n  first writes (offset:value):");
-        for (auto entry : writeLog) std::printf(" %X:%02X", entry >> 8, entry & 0xff);
-        std::printf("\n");
-    }
-    std::map<uint32_t, int> reads;
-    std::map<uint32_t, int> writes;
-    std::vector<uint16_t> writeLog;
-
-private:
-    const char *_name;
-};
-
 } // namespace
 
 int main(int argc, char **argv) {
@@ -62,6 +35,7 @@ int main(int argc, char **argv) {
     double seconds = 2;
     size_t traceLength = 0;
     int logLimit = 100;
+    std::string screenPath;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         const bool hasValue = i + 1 < argc;
@@ -69,20 +43,22 @@ int main(int argc, char **argv) {
         else if (arg == "--seconds" && hasValue) seconds = std::atof(argv[++i]);
         else if (arg == "--trace" && hasValue) traceLength = static_cast<size_t>(std::atoi(argv[++i]));
         else if (arg == "--log" && hasValue) logLimit = std::atoi(argv[++i]);
+        else if (arg == "--screen" && hasValue) screenPath = argv[++i];
         else {
-            std::fprintf(stderr, "usage: matneo-check [--dump DIR] [--seconds S] [--trace N] [--log N]\n");
+            std::fprintf(stderr, "usage: matneo-check [--dump DIR] [--seconds S] [--trace N] [--log N] [--screen FILE.png]\n");
             return 2;
         }
     }
 
-    Machine machine;
+    EmulatorSession session;
+    Machine &machine = session.machine();
     try {
         const auto image = FlashImage::fromBackup(dumpDir);
         for (const auto &applet : image.applets()) {
             std::printf("applet $%06X %-24s id $%04X %d.%d\n", applet.address, applet.name.c_str(), applet.appletId,
                         applet.versionMajor, applet.versionMinor);
         }
-        machine.setFlash(image.data());
+        session.loadFlash(image.data());
     }
     catch (const std::exception &error) {
         std::fprintf(stderr, "matneo-check: %s\n", error.what());
@@ -90,14 +66,11 @@ int main(int argc, char **argv) {
     }
 
     int logged = 0;
-    machine.onLog = [&](const std::string &line) {
+    session.onLog = [&](const std::string &line) {
         if (logged++ < logLimit) std::printf("log: %s\n", line.c_str());
     };
-    AccessCounter lcdLeft{"LCD left"}, lcdRight{"LCD right"}, usb{"USB"};
-    machine.attach(machine::Device::LcdLeft, &lcdLeft);
-    machine.attach(machine::Device::LcdRight, &lcdRight);
-    machine.attach(machine::Device::Usb, &usb);
-    machine.reset();
+    session.onInfrared = [](uint8_t value) { std::printf("ir: %02X\n", value); };
+    session.reset();
 
     const auto cycles = static_cast<uint64_t>(seconds * machine.dragonBall().systemClock());
     std::deque<std::pair<uint32_t, uint16_t>> trace;
@@ -136,9 +109,12 @@ int main(int argc, char **argv) {
         std::printf(" $%06X:%llu", hot[i].second, static_cast<unsigned long long>(hot[i].first));
     }
     std::printf("\n");
-    lcdLeft.print();
-    lcdRight.print();
-    usb.print();
+    if (!screenPath.empty()) {
+        const auto pixels = session.lcd().pixels();
+        writeGrayPng(screenPath, Lcd::kWidth * 3, Lcd::kHeight * 3,
+                     lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3));
+        std::printf("screen written to %s\n", screenPath.c_str());
+    }
     for (const auto &[pc, opcode] : trace) std::printf("  %06X  %04X\n", pc, opcode);
     return 0;
 }

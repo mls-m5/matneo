@@ -163,6 +163,12 @@ void Machine::write8(uint32_t address, uint8_t value) {
     case Device::Registers:
         _dragonBall.write8(static_cast<uint16_t>(offset), value);
         return;
+    case Device::Flash:
+        // CSA bit 15 (RO): the OS clears it around its flash routines.
+        if (_dragonBall.peek8(dragonball::CSA) & 0x80) return;
+        if (auto *flash = _devices[static_cast<size_t>(Device::Flash)]) flash->write8(offset, value);
+        else unmapped(address, true, value, 1);
+        return;
     default:
         if (auto *implementation = _devices[static_cast<size_t>(device)]) {
             implementation->write8(offset, value);
@@ -185,6 +191,12 @@ void Machine::write16(uint32_t address, uint16_t value) {
     case Device::Registers:
         _dragonBall.write16(static_cast<uint16_t>(offset), value);
         return;
+    case Device::Flash:
+        // CSA bit 15 (RO): the OS clears it around its flash routines.
+        if (_dragonBall.peek8(dragonball::CSA) & 0x80) return;
+        if (auto *flash = _devices[static_cast<size_t>(Device::Flash)]) flash->write16(offset, value);
+        else unmapped(address, true, value, 2);
+        return;
     default:
         if (auto *implementation = _devices[static_cast<size_t>(device)]) {
             implementation->write16(offset, value);
@@ -201,11 +213,16 @@ uint8_t Machine::peek8(uint32_t address) const {
     case Device::Ram:
         return _ram[offset & (ramSize - 1)];
     case Device::Flash:
+        if (const auto *flash = _devices[static_cast<size_t>(Device::Flash)]) return flash->peek8(offset);
         return _flash[offset & 0x3fffff];
     case Device::Registers:
         return _dragonBall.peek8(static_cast<uint16_t>(offset));
-    default:
+    case Device::None:
         return 0xff;
+    default: {
+        const auto *device = _devices[static_cast<size_t>(decode(address, offset))];
+        return device ? device->peek8(offset) : 0xff;
+    }
     }
 }
 

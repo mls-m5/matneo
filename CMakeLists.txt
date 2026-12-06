@@ -20,12 +20,14 @@ set(MATNEO_CPU_TEST_DIR "/pis/tools/680x0-tests/68000/v1" CACHE PATH "SingleStep
 add_library(matneo_core STATIC
     src/cpu.cpp
     src/dragonball.cpp
+    src/emulator_session.cpp
     src/firmware.cpp
     src/flash.cpp
     src/inflate.cpp
     src/keymap.cpp
     src/lcd.cpp
     src/machine.cpp
+    src/png_writer.cpp
 )
 target_include_directories(matneo_core PUBLIC src)
 target_compile_features(matneo_core PUBLIC cxx_std_20)
