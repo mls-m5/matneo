@@ -1,0 +1,32 @@
+#pragma once
+
+// Maps a PC key to a position in the Neo's 16 x 8 key matrix. Keys are given
+// as USB HID usage codes (the same numbers as SDL scancodes), which name the
+// physical key position, not the character. So the mapping is independent of
+// the PC's keyboard layout: the Neo firmware's own tables turn the matrix
+// position into a character. See docs/hardware.md (Keyboard).
+
+#include <optional>
+#include <string_view>
+
+namespace matneo {
+
+struct KeyPosition {
+    int row = 0;
+    int column = 0;
+};
+
+namespace keymap {
+
+// HID usages for keys without a PC counterpart.
+constexpr int usagePower = 0x48;  // Pause: row 1 column 6 (probably on/off)
+constexpr int usageSpecial = 0x49; // Insert: row 7 column 4
+
+std::optional<KeyPosition> positionForUsage(int usage);
+
+// Name of the Neo key at a matrix position ("A", "Enter", "F1"...), or empty.
+std::string_view keyName(KeyPosition position);
+
+} // namespace keymap
+
+} // namespace matneo

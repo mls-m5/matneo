@@ -1,0 +1,112 @@
+#include "keymap.h"
+#include "machine.h"
+#include "mls-unit-test/unittest.h"
+
+#include <initializer_list>
+#include <vector>
+
+namespace {
+using namespace matneo;
+
+// Flash image with vectors and a program at $400100 (flash offset $100).
+std::vector<uint8_t> flashWithProgram(std::initializer_list<uint16_t> program) {
+    std::vector<uint8_t> flash(0x400000, 0xff);
+    const uint8_t vectors[] = {0x00, 0x07, 0xff, 0xf0, 0x00, 0x40, 0x01, 0x00};
+    for (size_t i = 0; i < sizeof vectors; ++i) flash[i] = vectors[i];
+    size_t offset = 0x100;
+    for (auto word : program) {
+        flash[offset++] = static_cast<uint8_t>(word >> 8);
+        flash[offset++] = static_cast<uint8_t>(word);
+    }
+    return flash;
+}
+
+// The chip-select setup of the Small ROM: flash at $400000, RAM at 0.
+const std::initializer_list<uint16_t> chipSelectSetup = {
+    0x31fc, 0x0200, 0xf100, // move.w #$0200,$f100.w  CSGBA
+    0x31fc, 0x0189, 0xf110, // move.w #$0189,$f110.w  CSA
+    0x31fc, 0x0000, 0xf102, // move.w #$0000,$f102.w  CSGBB
+    0x31fc, 0x0085, 0xf112, // move.w #$0085,$f112.w  CSB
+    0x31fc, 0x0800, 0xf104, // move.w #$0800,$f104.w  CSGBC
+    0x31fc, 0x0011, 0xf114, // move.w #$0011,$f114.w  CSC
+};
+
+} // namespace
+
+TEST_SUIT_BEGIN(Machine)
+
+TEST_CASE("reset reads the vectors from flash through the boot chip select") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    EXPECT_EQ(machine.cpu().pc(), 0x400100u);
+    EXPECT_EQ(machine.cpu().a(7), 0x7fff0u);
+    EXPECT_TRUE(machine.dragonBall().bootMode());
+}
+
+TEST_CASE("chip selects map RAM at 0 and flash at $400000") {
+    Machine machine;
+    std::vector<uint16_t> program{chipSelectSetup};
+    program.insert(program.end(), {0x7042, 0x11c0, 0x0100}); // moveq #$42,d0; move.b d0,$100.w
+    std::vector<uint8_t> flash(0x400000, 0xff);
+    {
+        auto image = flashWithProgram({});
+        flash = image;
+        size_t offset = 0x100;
+        for (auto word : program) {
+            flash[offset++] = static_cast<uint8_t>(word >> 8);
+            flash[offset++] = static_cast<uint8_t>(word);
+        }
+    }
+    machine.setFlash(flash);
+    machine.reset();
+    for (int i = 0; i < 8; ++i) machine.step();
+    EXPECT_FALSE(machine.dragonBall().bootMode());
+    EXPECT_EQ(machine.ram()[0x100], 0x42);
+    uint32_t offset = 0;
+    EXPECT_TRUE(machine.decode(0x400010, offset) == machine::Device::Flash);
+    EXPECT_EQ(offset, 0x10u);
+    EXPECT_TRUE(machine.decode(0x1008001, offset) == machine::Device::LcdLeft);
+    EXPECT_EQ(offset, 1u);
+}
+
+TEST_CASE("port D reads the columns of the rows driven low") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    machine.setKey(12, 2, true); // A: row 12 = PK5
+    EXPECT_EQ(db.read8(dragonball::PDDIR + 1), 0xff);
+    db.write8(dragonball::PKDIR + 1, 0x00); // PKDATA low
+    db.write8(dragonball::PKDIR, 0x20);     // drive PK5
+    EXPECT_EQ(db.read8(dragonball::PDDIR + 1), 0xfb);
+    db.write8(dragonball::PKDIR, 0x10); // another row
+    EXPECT_EQ(db.read8(dragonball::PDDIR + 1), 0xff);
+}
+
+TEST_CASE("timer 1 on CLK32 raises a level 6 interrupt") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    db.write16(dragonball::IMR + 2, 0xfffd); // unmask timer 1
+    db.write16(dragonball::TPRER1, 0);
+    db.write16(dragonball::TCMP1, 3);
+    db.write16(dragonball::TCTL1, 0x0019); // CLK32, IRQ enable, enable
+    EXPECT_EQ(db.interruptLevel(), 0);
+    db.tick(static_cast<int>(db.systemClock() / 32768 * 5));
+    EXPECT_EQ(db.interruptLevel(), 6);
+    db.write8(dragonball::IVR, 0x40);
+    EXPECT_EQ(db.interruptVector(6), 0x46);
+}
+
+TEST_CASE("PC keys map to Neo matrix positions") {
+    const auto a = keymap::positionForUsage(0x04);
+    EXPECT_TRUE(a.has_value());
+    EXPECT_EQ(a->row, 12);
+    EXPECT_EQ(a->column, 2);
+    EXPECT_EQ(keymap::keyName({9, 2}), "Enter");
+    EXPECT_FALSE(keymap::positionForUsage(0x68).has_value());
+}
+
+TEST_SUIT_END
