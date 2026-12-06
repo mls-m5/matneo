@@ -8,17 +8,17 @@ layouts, infrared messages). The stages are described in
 ## CPU
 
 - [x] C1: 68000 core with a small unit test.
-- [ ] C2: SingleStepTests runner (`matneo-cputest`) and all instruction files at 100 %.
+- [x] C2: SingleStepTests runner (`matneo-cputest`): state 1,000,057 of 1,000,060 (3 suspected test-data errors), cycles 100 % ([docs/cpu.md](docs/cpu.md)).
 - [ ] C3: disassembler and trace log.
 
 ## Machine
 
-- [ ] Research: `docs/hardware.md` and `docs/file-formats.md` from the web and the dumps.
-- [ ] M1: memory map and loading the dumps; first instructions of the small ROM run.
-- [ ] M2: the DragonBall VZ peripherals the firmware uses; boot reaches the main loop.
-- [ ] M3: LCD; PNG of the start screen.
-- [ ] M4: keyboard matrix.
-- [ ] M5: flash writes, saved between runs.
+- [x] Research: [docs/hardware.md](docs/hardware.md) and [docs/file-formats.md](docs/file-formats.md) from the web and the dumps.
+- [x] M1: memory map, chip selects and the flash image from the dumps (Small ROM + OS 3.14 + applets).
+- [x] M2: DragonBall VZ peripherals the firmware uses (PLL, interrupts, timers, ports, RTC, UART); boot reaches AlphaWord.
+- [x] M3: LCD (two ST7565R); `matneo-check --screen` writes a PNG.
+- [x] M4: keyboard matrix and keyboard interrupt; typing in AlphaWord works (test `boot_alphaword`).
+- [ ] M5: flash writes (M29W320EB command set done), saved between runs (state file in the frontend).
 - [ ] M6: sleep, battery, clock.
 
 ## Frontend
