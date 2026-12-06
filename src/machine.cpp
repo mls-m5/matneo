@@ -254,6 +254,7 @@ void Machine::setKey(int row, int column, bool down) {
     const uint8_t bit = static_cast<uint8_t>(1u << column);
     if (down) _keys[static_cast<size_t>(row)] |= bit;
     else _keys[static_cast<size_t>(row)] &= static_cast<uint8_t>(~bit);
+    _dragonBall.inputsChanged();
 }
 
 bool Machine::keyDown(int row, int column) const {

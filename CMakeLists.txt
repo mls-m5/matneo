@@ -55,6 +55,13 @@ if(NOT EMSCRIPTEN)
     add_executable(matneo-check src/check_main.cpp)
     target_link_libraries(matneo-check PRIVATE matneo_core)
     target_compile_definitions(matneo-check PRIVATE MATNEO_DUMP_DIR="${MATNEO_DUMP_DIR}")
+    if(BUILD_TESTING)
+        # Boots the real firmware (skipped without the dumps): answers the
+        # battery question and types into AlphaWord.
+        add_test(NAME boot_alphaword COMMAND matneo-check --seconds 16 --press 2:Y --press 3:Enter
+            --type "12:hej matneo" --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/boot-alphaword.png")
+        set_tests_properties(boot_alphaword PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
 endif()
 
 # SingleStepTests runner for the 68000 core (docs/cpu.md).
