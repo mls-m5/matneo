@@ -30,6 +30,13 @@ Swedish keyboard has them: `[` (right of P) = å, `;` (right of L) = ö,
 `'` = ä (shifted: Å, Ö, Ä); Option works as AltGr (`@ £ $ { [ ] } \ | ~`).
 The default is Swedish.
 
+These layouts only apply inside our own applets. The firmware's global
+layout setting (used by AlphaWord) has exactly four hard-coded states
+(QWERTY, Dvorak, right hand, left hand; selector byte `0x5D36`, remap table
+at `0x0044C3FB` in OS 3.14), so a new global layout would need a patched OS
+(reported by [neo-re](https://github.com/ioma8/neo-re),
+`docs/2026-04-24-keyboard-layout-findings.md`).
+
 The text (at most 16 KiB) stays in the applet's RAM: it survives leaving and
 opening the editor again, but not a reset or a battery change. Saving to the
 OS file system (so the text shows up like an AlphaWord file) is the next step.
