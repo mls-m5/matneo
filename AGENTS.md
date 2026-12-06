@@ -49,8 +49,17 @@ ctest --test-dir build --output-on-failure -j8
 ```
 
 Shared tools live in `/pis/tools` (only the lead agent writes there; ask it for
-new tools): `cmake/`, `pylib/` (capstone 68000 disassembler), `680x0-tests/`
-(SingleStepTests for the 68000).
+new tools): `cmake/`, `pylib/` (capstone 68000 disassembler, pypdf),
+`680x0-tests/` (SingleStepTests for the 68000), `m68k/` (gcc 14 for the
+applets: `source /pis/tools/m68k/env.sh`), `emsdk/` (web build:
+`source /pis/tools/emsdk/env.sh`), `docs/` (datasheets as PDF and extracted
+text: MC68VZ328, ST7565R, M29W320EB, ISP1161A1, ISP1763A) and `ref/`
+(betawise, neo-re and neotools for reading; do not copy their code: neotools
+is GPL, betawise MIT needs attribution).
+
+Useful while debugging the firmware: `build/matneo-check` (boot headless,
+press keys, screenshots, traces, syscall logs; see docs/debugging.md) and
+`build/matneo-dis FILE 0x410000 START COUNT` (addresses in hex with 0x).
 
 ## Working with several agents
 
@@ -60,9 +69,12 @@ network. Rules:
 - Only change the files your task names. If you need a change elsewhere (for
   example `CMakeLists.txt` or a shared header), make it minimal and mention it
   in your report, or ask the lead first.
-- Several agents share one working tree. Before committing, run
-  `git status` and add only your own files (`git add <paths>`, never
-  `git add -A`). Run the full build and `ctest` before every commit.
+- Every helper agent works in its own git worktree, `.tmp/agentN` on branch
+  `agentN`, and the lead merges the branches into `main`. Start each task with
+  `git merge main`. The dumps submodule is only checked out in the main tree:
+  configure with `-DMATNEO_DUMP_DIR=/home/mattias/Prog/Projekt/alphasmart-neo/alphasmart-neo-backup`
+  to run the firmware tests. Run the full build and `ctest` before every
+  commit, and add only your own files (`git add <paths>`).
 - When a task is done, send the lead a short report: what changed, the commit
   hash, test results and open questions. Then wait for the next task.
 - Write down what you learn about the hardware in `docs/` so that the next
