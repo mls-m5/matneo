@@ -20,6 +20,7 @@ build/matneo --fresh              # start from the firmware files again
 
 | Option | Meaning |
 |---|---|
+| `--firmware DIR` | a flat directory with `smallos3kneorom.os3kos`, `os3kneorom.os3kos` and any `*.os3kapp` (used instead of `--dump`; the web page uses it too) |
 | `--dump DIR` | backup directory (default: the build's `MATNEO_DUMP_DIR`). Loaded with `FlashImage::fromBackup`: Small ROM, OS 3.14 and the applets. |
 | `--state FILE` | state file (default `$XDG_DATA_HOME/matneo/neo.state`, else `~/.local/share/matneo/neo.state`) |
 | `--no-state` | neither load nor save a state file |
@@ -72,10 +73,6 @@ build/matneo --fresh              # start from the firmware files again
 It boots for 2 emulated seconds and quits. It exits with 77 (skipped) when the firmware files
 are missing.
 
-### Web later
+## Web
 
-`App::frame()` does all the work of one displayed frame: events, emulation, drawing,
-autosave. `main()` only loops over it.
-
-A web build (as matnes' `web_main.cpp`) can call the same function from
-`emscripten_set_main_loop_arg`. It has to replace the state file with browser storage.
+The same program compiled with Emscripten: [web.md](web.md).

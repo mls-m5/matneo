@@ -2,11 +2,12 @@
 // the PC keyboard to the Neo and keeps the battery-backed RAM and the flash in
 // a state file between runs. See docs/frontends.md.
 //
-//   matneo [--dump DIR] [--state FILE] [--fresh] [--scale N] [--frames N]
+//   matneo [--dump DIR | --firmware DIR] [--state FILE] [--fresh] [--scale N] [--frames N]
 //
 // The emulation itself is EmulatorSession; this file only does I/O. All work
-// of one displayed frame is in App::frame(), so a web build can drive the same
-// object from emscripten_set_main_loop_arg instead of the loop in main().
+// of one displayed frame is in App::frame(). Natively main() loops over it; the
+// web build (__EMSCRIPTEN__, docs/web.md) calls it from emscripten_set_main_loop_arg
+// and keeps the firmware and the state in IndexedDB under /neo.
 
 #include "emulator_session.h"
 #include "firmware.h"
@@ -14,7 +15,12 @@
 
 #include <SDL.h>
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
+
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -48,6 +54,7 @@ constexpr uint32_t colourDark = 0xff1c2418;
 
 struct Options {
     std::string dumpDir = MATNEO_DUMP_DIR;
+    std::string firmwareDir; // a flat directory with the firmware files (instead of --dump)
     std::filesystem::path statePath;
     bool fresh = false;   // ignore an existing state file
     bool noState = false; // neither load nor save a state file
@@ -59,6 +66,8 @@ void usage() {
     std::fputs(R"(usage: matneo [options]
 
   --dump DIR      backup directory with the firmware (default: )" MATNEO_DUMP_DIR R"()
+  --firmware DIR  directory with smallos3kneorom.os3kos, os3kneorom.os3kos and
+                  any *.os3kapp applets (instead of --dump)
   --state FILE    RAM and flash state (default: ~/.local/share/matneo/neo.state)
   --no-state      do not load or save a state file
   --fresh         start from the firmware files, ignore the state file
@@ -74,6 +83,9 @@ Host keys (never sent to the Neo):
 }
 
 std::filesystem::path defaultStatePath() {
+#ifdef __EMSCRIPTEN__
+    return "/neo/neo.state";
+#endif
     if (const char *data = std::getenv("XDG_DATA_HOME"); data && *data) {
         return std::filesystem::path{data} / "matneo" / "neo.state";
     }
@@ -90,6 +102,8 @@ std::optional<Options> parseOptions(int argc, char **argv) {
         const bool hasValue = i + 1 < argc;
         if (arg == "--dump" && hasValue) {
             options.dumpDir = argv[++i];
+        } else if (arg == "--firmware" && hasValue) {
+            options.firmwareDir = argv[++i];
         } else if (arg == "--state" && hasValue) {
             options.statePath = argv[++i];
         } else if (arg == "--no-state") {
@@ -113,6 +127,50 @@ class FirmwareMissing : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
+
+std::string lower(std::string text) {
+    for (auto &c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+
+// Flash from a flat directory (the web page's upload directory or --firmware):
+// the Small ROM, the OS package and every *.os3kapp, AlphaWord ($A000) first,
+// the rest by file name. Files that are not applets (e.g. a romdump) are skipped.
+FlashImage flashFromDirectory(const std::filesystem::path &dir) {
+    std::filesystem::path smallRom, os;
+    std::vector<std::filesystem::path> applets;
+    for (const auto &entry : std::filesystem::directory_iterator(dir)) {
+        const std::string name = lower(entry.path().filename().string());
+        if (name == "smallos3kneorom.os3kos") smallRom = entry.path();
+        else if (name == "os3kneorom.os3kos") os = entry.path();
+        else if (entry.path().extension().string().size() == 8 && lower(entry.path().extension().string()) == ".os3kapp")
+            applets.push_back(entry.path());
+    }
+    if (smallRom.empty() || os.empty()) {
+        throw std::runtime_error("smallos3kneorom.os3kos or os3kneorom.os3kos missing in " + dir.string());
+    }
+    FlashImage flash;
+    flash.placeSmallRom(firmware::readFile(smallRom));
+    flash.placeOs(firmware::readFile(os));
+    std::vector<std::pair<std::vector<uint8_t>, std::string>> images;
+    for (const auto &path : applets) images.emplace_back(firmware::readFile(path), lower(path.filename().string()));
+    std::stable_sort(images.begin(), images.end(), [](const auto &a, const auto &b) {
+        const auto idA = firmware::parseApplet(a.first), idB = firmware::parseApplet(b.first);
+        const bool wordA = idA && idA->appletId == 0xa000, wordB = idB && idB->appletId == 0xa000;
+        if (wordA != wordB) return wordA;
+        return a.second < b.second;
+    });
+    for (const auto &[image, name] : images) {
+        const auto info = firmware::parseApplet(image);
+        if (!info || info->appletId == 0) continue; // not an applet, or the System dump
+        try {
+            flash.addApplet(image);
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "matneo: skipping %s: %s\n", name.c_str(), e.what());
+        }
+    }
+    return flash;
+}
 
 class Sdl {
 public:
@@ -140,6 +198,11 @@ public:
 
     bool running() const { return _running; }
 
+    // Saves now if anything changed (the web page calls this when it is hidden).
+    void saveIfChanged() {
+        if (stateChanged()) save();
+    }
+
     // One displayed frame: events, emulation for the elapsed time, drawing,
     // autosave. Returns false when the program should end.
     bool frame() {
@@ -165,13 +228,15 @@ private:
             std::fprintf(stderr, "matneo: state loaded from %s\n", _options.statePath.string().c_str());
         } else {
             FlashImage image;
+            const std::string source = _options.firmwareDir.empty() ? _options.dumpDir : _options.firmwareDir;
             try {
-                image = FlashImage::fromBackup(_options.dumpDir);
+                image = _options.firmwareDir.empty() ? FlashImage::fromBackup(_options.dumpDir)
+                                                     : flashFromDirectory(_options.firmwareDir);
             } catch (const std::exception &e) {
                 throw FirmwareMissing(std::string{"cannot load the firmware: "} + e.what());
             }
             _session.loadFlash(image.data());
-            std::fprintf(stderr, "matneo: firmware loaded from %s (%zu applets)\n", _options.dumpDir.c_str(),
+            std::fprintf(stderr, "matneo: firmware loaded from %s (%zu applets)\n", source.c_str(),
                          image.applets().size());
         }
         _session.reset();
@@ -254,7 +319,11 @@ private:
             break;
         }
         case SDL_SCANCODE_Q:
+#ifdef __EMSCRIPTEN__
+            save(); // a web page cannot quit; Ctrl+Shift+Q only saves
+#else
             _running = false;
+#endif
             break;
         default:
             break;
@@ -303,6 +372,10 @@ private:
             constexpr unsigned scale = 3;
             writeGrayPng(name, lcdWidth * scale, lcdHeight * scale, lcdToGray(pixels.data(), lcdWidth, lcdHeight, scale));
             std::fprintf(stderr, "matneo: screenshot %s\n", name);
+#ifdef __EMSCRIPTEN__
+            // Hand the PNG to the browser as a download, then drop the in-memory copy.
+            EM_ASM({ matneoDownload(UTF8ToString($0)); }, name);
+#endif
         } catch (const std::exception &e) {
             std::fprintf(stderr, "matneo: screenshot failed: %s\n", e.what());
         }
@@ -333,6 +406,12 @@ private:
         }
         _session.flash().clearDirty();
         rememberSavedRam();
+#ifdef __EMSCRIPTEN__
+        // Write the in-memory IDBFS through to IndexedDB.
+        EM_ASM(FS.syncfs(false, function(error) {
+            if (error) console.error('matneo: saving to IndexedDB failed', error);
+        }););
+#endif
     }
 
     struct WindowDeleter {
@@ -359,7 +438,21 @@ private:
     bool _vsync = false;
 };
 
+#ifdef __EMSCRIPTEN__
+App *webApp = nullptr;
+
+void webFrame(void *app) {
+    static_cast<App *>(app)->frame();
+}
+#endif
+
 } // namespace
+
+#ifdef __EMSCRIPTEN__
+extern "C" EMSCRIPTEN_KEEPALIVE void matneo_save() {
+    if (webApp) webApp->saveIfChanged();
+}
+#endif
 
 int main(int argc, char **argv) {
     const auto options = parseOptions(argc, argv);
@@ -367,6 +460,19 @@ int main(int argc, char **argv) {
         usage();
         return 2;
     }
+#ifdef __EMSCRIPTEN__
+    // The page has mounted IDBFS at /neo and stored the firmware in /neo/firmware.
+    // App and SDL live for the page's lifetime; the browser drives frame().
+    try {
+        static Sdl sdl;
+        webApp = new App{*options};
+        emscripten_set_main_loop_arg(webFrame, webApp, 0, false);
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "matneo: %s\n", e.what());
+        return 1;
+    }
+    return 0;
+#endif
     try {
         Sdl sdl;
         App app{*options};
