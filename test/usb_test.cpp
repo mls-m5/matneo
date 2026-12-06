@@ -1,0 +1,205 @@
+#include "isp1763.h"
+#include "mls-unit-test/unittest.h"
+#include "usb_host.h"
+#include "usb_neo_transport.h"
+
+#include <array>
+#include <vector>
+
+namespace {
+using namespace matneo;
+using H = Isp1763::Handshake;
+
+void selectEndpoint(Isp1763 &chip, uint8_t index) {
+    chip.write8(Isp1763::EndpointIndex, index); // as the OS does: move.b to the even address
+}
+
+// Writes `data` as the TX packet of the selected endpoint (Buffer Length, then words).
+void writePacket(Isp1763 &chip, const std::vector<uint8_t> &data) {
+    chip.write16(Isp1763::BufferLength, static_cast<uint16_t>(data.size()));
+    if (data.empty()) chip.write16(Isp1763::DataPort, 0);
+    for (size_t i = 0; i < data.size(); i += 2) {
+        const uint8_t high = i + 1 < data.size() ? data[i + 1] : 0;
+        chip.write16(Isp1763::DataPort, static_cast<uint16_t>(data[i] | high << 8));
+    }
+}
+
+std::vector<uint8_t> readPacket(Isp1763 &chip) {
+    const uint16_t length = chip.read16(Isp1763::BufferLength);
+    std::vector<uint8_t> data;
+    for (uint16_t i = 0; i < length; i += 2) {
+        const uint16_t word = chip.read16(Isp1763::DataPort);
+        data.push_back(static_cast<uint8_t>(word));
+        if (i + 1 < length) data.push_back(static_cast<uint8_t>(word >> 8));
+    }
+    return data;
+}
+
+// A tiny device firmware: answers GET_DESCRIPTOR (device, configuration) and
+// no-data requests, echoes bulk OUT data on bulk IN, as the Neo's driver would.
+struct FakeFirmware {
+    Isp1763 &chip;
+    std::vector<uint8_t> device{18, 1, 0x00, 0x01, 0, 0, 0, 64, 0x1e, 0x08, 0x01, 0xbd, 0, 1, 0, 0, 0, 1};
+    std::vector<uint8_t> configuration{9,    2, 32, 0, 1, 1, 0, 0x80, 50, 9, 4,    0, 0, 2, 0xff, 0,
+                                       0,    0, 7,  5, 0x82, 2, 64, 0, 0, 7, 5, 0x01, 2, 64, 0,    0};
+    void service() {
+        const uint16_t pending = chip.read16(Isp1763::DcInterrupt);
+        if (pending & Isp1763::IntEp0Setup) {
+            chip.write16(Isp1763::DcInterrupt, Isp1763::IntEp0Setup);
+            selectEndpoint(chip, 0x20);
+            const auto setup = readPacket(chip);
+            const uint16_t length = static_cast<uint16_t>(setup[6] | setup[7] << 8);
+            if (setup[0] == 0x80 && setup[1] == 6) {
+                auto data = setup[3] == 1 ? device : configuration;
+                if (data.size() > length) data.resize(length);
+                selectEndpoint(chip, 0x01);
+                chip.write8(Isp1763::ControlFunction, 0x04); // DSEN
+                writePacket(chip, data);
+                chip.write8(Isp1763::ControlFunction, 0x02); // STATUS for the OUT status stage
+            } else {
+                selectEndpoint(chip, 0x01);
+                chip.write8(Isp1763::ControlFunction, 0x02); // no data: STATUS
+            }
+        }
+        if (pending & Isp1763::endpointInterrupt(1, false)) {
+            chip.write16(Isp1763::DcInterrupt, static_cast<uint16_t>(Isp1763::endpointInterrupt(1, false)));
+            selectEndpoint(chip, 0x02);
+            auto data = readPacket(chip);
+            for (auto &byte : data) byte = static_cast<uint8_t>(byte + 1);
+            selectEndpoint(chip, 0x05);
+            writePacket(chip, data);
+        }
+    }
+};
+
+} // namespace
+
+TEST_SUIT_BEGIN(Usb)
+
+TEST_CASE("chip ID, write-1-to-clear interrupts and byte writes to one-byte registers") {
+    Isp1763 chip;
+    EXPECT_EQ(chip.read16(Isp1763::DcChipId), 0x6320);
+    EXPECT_EQ(chip.read16(Isp1763::DcChipId + 2), 0x0017);
+    chip.setVbus(true);
+    EXPECT_EQ((chip.read16(Isp1763::Mode) & 0x0100), 0x0100); // VBUSSTAT
+    EXPECT_EQ((chip.read16(Isp1763::DcInterrupt) & Isp1763::IntVbus), Isp1763::IntVbus);
+    chip.write16(Isp1763::DcInterrupt, Isp1763::IntVbus);
+    EXPECT_EQ(chip.read16(Isp1763::DcInterrupt), 0);
+    selectEndpoint(chip, 0x05);
+    EXPECT_EQ((chip.read16(Isp1763::EndpointIndex) & 0xff), 0x05);
+    EXPECT_EQ(chip.read16(Isp1763::HcInterrupt), 0x0040);
+}
+
+TEST_CASE("soft connect through the OTG control register, INT pin needs GLINTENA") {
+    Isp1763 chip;
+    chip.setVbus(true);
+    EXPECT_FALSE(chip.connected());
+    chip.write16(Isp1763::OtgControlSet, 0x0081);
+    chip.write16(Isp1763::OtgControlClear, 0x0006);
+    EXPECT_TRUE(chip.connected());
+    EXPECT_EQ(chip.read16(Isp1763::OtgControlSet), 0x8081);
+    chip.write16(Isp1763::DcInterruptEnable, 0x0100);
+    chip.setup({0x80, 6, 0, 1, 0, 0, 18, 0});
+    EXPECT_FALSE(chip.interrupt());
+    chip.write16(Isp1763::Mode, 0x0008); // GLINTENA
+    EXPECT_TRUE(chip.interrupt());
+    chip.write16(Isp1763::OtgControlClear, 0x0001);
+    EXPECT_FALSE(chip.connected());
+}
+
+TEST_CASE("EP0: setup buffer, IN data with NAK until validated, status stages") {
+    Isp1763 chip;
+    chip.setup({0x80, 6, 0, 1, 0, 0, 18, 0});
+    selectEndpoint(chip, 0x20);
+    const auto setup = readPacket(chip);
+    ASSERT_EQ(setup.size(), 8u);
+    EXPECT_EQ(setup[0], 0x80);
+    EXPECT_EQ(setup[6], 18);
+    H handshake{};
+    EXPECT_FALSE(chip.in(0, handshake).has_value());
+    EXPECT_TRUE(handshake == H::Nak);
+    selectEndpoint(chip, 0x01);
+    writePacket(chip, {1, 2, 3});
+    auto packet = chip.in(0, handshake);
+    ASSERT_TRUE(packet.has_value());
+    EXPECT_EQ(packet->size(), 3u);
+    EXPECT_EQ((*packet)[2], 3);
+    EXPECT_TRUE(chip.out(0, {}) == H::Nak); // status stage waits for STATUS
+    chip.write8(Isp1763::ControlFunction, 0x02);
+    EXPECT_TRUE(chip.out(0, {}) == H::Ack);
+    // Buffer Length 0 plus a dummy write is a zero-length packet.
+    selectEndpoint(chip, 0x01);
+    writePacket(chip, {});
+    packet = chip.in(0, handshake);
+    ASSERT_TRUE(packet.has_value());
+    EXPECT_EQ(packet->size(), 0u);
+}
+
+TEST_CASE("control write: data needs DSEN, status ACKed once the firmware read the data") {
+    Isp1763 chip;
+    chip.setup({0x21, 9, 0, 2, 0, 0, 1, 0});
+    EXPECT_TRUE(chip.out(0, {0xe0}) == H::Nak); // no DSEN yet
+    selectEndpoint(chip, 0x00);
+    chip.write8(Isp1763::ControlFunction, 0x04);
+    EXPECT_TRUE(chip.out(0, {0xe0}) == H::Ack);
+    H handshake{};
+    EXPECT_FALSE(chip.in(0, handshake).has_value()); // data not read yet
+    selectEndpoint(chip, 0x00);
+    const auto data = readPacket(chip);
+    ASSERT_EQ(data.size(), 1u);
+    EXPECT_EQ(data[0], 0xe0);
+    const auto status = chip.in(0, handshake);
+    ASSERT_TRUE(status.has_value());
+    EXPECT_EQ(status->size(), 0u);
+}
+
+TEST_CASE("stalled endpoint answers STALL until the next SETUP") {
+    Isp1763 chip;
+    chip.setup({0x80, 6, 0, 3, 0, 0, 255, 0});
+    selectEndpoint(chip, 0x01);
+    chip.write8(Isp1763::ControlFunction, 0x01);
+    H handshake{};
+    EXPECT_FALSE(chip.in(0, handshake).has_value());
+    EXPECT_TRUE(handshake == H::Stall);
+    chip.setup({0x80, 6, 0, 1, 0, 0, 18, 0});
+    chip.in(0, handshake);
+    EXPECT_TRUE(handshake == H::Nak);
+}
+
+TEST_CASE("UsbHost enumerates a device and talks bulk through the chip") {
+    Isp1763 chip;
+    FakeFirmware firmware{chip};
+    UsbHost host{chip, [&](double) { firmware.service(); }};
+    chip.setVbus(true);
+    chip.write16(Isp1763::OtgControlSet, 0x0081);
+    selectEndpoint(chip, 0x02);
+    chip.write16(Isp1763::EndpointMaxPacketSize, 64);
+    selectEndpoint(chip, 0x05);
+    chip.write16(Isp1763::EndpointMaxPacketSize, 64);
+    EXPECT_TRUE(host.waitForConnect(0.1));
+    const auto info = host.enumerate();
+    ASSERT_TRUE(info.has_value());
+    EXPECT_EQ(info->vendor, 0x081e);
+    EXPECT_EQ(info->product, 0xbd01);
+    EXPECT_EQ(info->interfaceClass, 0xff);
+    ASSERT_EQ(info->endpoints.size(), 2u);
+    UsbNeoTransport transport{host, *info};
+    EXPECT_TRUE(transport.valid());
+    const std::vector<uint8_t> message{1, 2, 3};
+    transport.send(message);
+    const auto reply = transport.receive(8, 100);
+    ASSERT_EQ(reply.size(), 3u);
+    EXPECT_EQ(reply[0], 2);
+    EXPECT_EQ(reply[2], 4);
+}
+
+TEST_CASE("HID usages to text") {
+    EXPECT_EQ(usb::hidUsageToText(0x04, false), "a");
+    EXPECT_EQ(usb::hidUsageToText(0x04, true), "A");
+    EXPECT_EQ(usb::hidUsageToText(0x27, false), "0");
+    EXPECT_EQ(usb::hidUsageToText(0x2c, false), " ");
+    EXPECT_EQ(usb::hidUsageToText(0x28, false), "\n");
+    EXPECT_EQ(usb::hidUsageToText(0xe0, false), "");
+}
+
+TEST_SUIT_END

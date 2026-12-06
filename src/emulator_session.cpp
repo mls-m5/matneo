@@ -45,45 +45,50 @@ private:
     Lcd::Controller _controller;
 };
 
-// USB controller placeholder: reads as zero (no chip ID, nothing connected).
+// The ISP1763A USB controller on CSD ($02000000). Every access may change its
+// INT output, which drives the DragonBall's IRQ5 input.
 class EmulatorSession::UsbPort final : public IDevice {
 public:
-    std::function<void(const std::string &)> log;
+    UsbPort(Isp1763 &chip, DragonBall &dragonBall) : _chip(chip), _dragonBall(dragonBall) {}
     uint8_t read8(uint32_t offset) override {
-        note("read8", offset, 0);
-        return 0;
+        const uint8_t value = _chip.read8(offset & 0xff);
+        update();
+        return value;
     }
     uint16_t read16(uint32_t offset) override {
-        note("read16", offset, 0);
-        return 0;
+        const uint16_t value = _chip.read16(offset & 0xff);
+        update();
+        return value;
     }
-    void write8(uint32_t offset, uint8_t value) override { note("write8", offset, value); }
-    void write16(uint32_t offset, uint16_t value) override { note("write16", offset, value); }
+    void write8(uint32_t offset, uint8_t value) override {
+        _chip.write8(offset & 0xff, value);
+        update();
+    }
+    void write16(uint32_t offset, uint16_t value) override {
+        _chip.write16(offset & 0xff, value);
+        update();
+    }
+    uint8_t peek8(uint32_t offset) const override {
+        const uint16_t word = _chip.peek16(offset & 0xfe);
+        return static_cast<uint8_t>((offset & 1) ? word : word >> 8);
+    }
+    void update() { _dragonBall.setInterruptInput(dragonball::irqIrq5, _chip.interrupt()); }
 
 private:
-    void note(const char *what, uint32_t offset, uint32_t value) {
-        if (!log || _logged >= 100) return;
-        ++_logged;
-        char text[64];
-        std::snprintf(text, sizeof text, "USB %s $%02X = $%04X", what, offset, value);
-        log(text);
-    }
-    int _logged = 0;
+    Isp1763 &_chip;
+    DragonBall &_dragonBall;
 };
 
 EmulatorSession::EmulatorSession()
     : _flashPort(std::make_unique<FlashPort>(_flash)),
       _lcdLeft(std::make_unique<LcdPort>(_lcd, Lcd::Left)),
       _lcdRight(std::make_unique<LcdPort>(_lcd, Lcd::Right)),
-      _usb(std::make_unique<UsbPort>()) {
+      _usb(std::make_unique<UsbPort>(_usbChip, _machine.dragonBall())) {
     _machine.attach(machine::Device::Flash, _flashPort.get());
     _machine.attach(machine::Device::LcdLeft, _lcdLeft.get());
     _machine.attach(machine::Device::LcdRight, _lcdRight.get());
     _machine.attach(machine::Device::Usb, _usb.get());
     _machine.onLog = [this](const std::string &line) {
-        if (onLog) onLog(line);
-    };
-    _usb->log = [this](const std::string &line) {
         if (onLog) onLog(line);
     };
     _machine.dragonBall().onUartTransmit = [this](int uart, uint8_t value) {
@@ -127,6 +132,8 @@ bool EmulatorSession::loadState(const std::filesystem::path &path) {
 }
 
 void EmulatorSession::reset() {
+    _usbChip.reset();
+    _usb->update();
     _flash.reset();
     _lcd.reset();
     _machine.reset();
@@ -141,6 +148,25 @@ bool EmulatorSession::setKey(int usage, bool down) {
     if (!position) return false;
     _machine.setKey(position->row, position->column, down);
     return true;
+}
+
+} // namespace matneo
+
+namespace matneo {
+
+void EmulatorSession::setUsbCable(bool plugged) {
+    // Cable detection (OS $4257BC): the OS pulls PB1 low, releases it and reads
+    // it back; high means something is plugged in. PF7 high would mean another
+    // accessory (type 6) and PM1 high a type 4 device, so both are low for a PC.
+    // PF7 and PM1 are high when nothing is plugged in (the reset levels).
+    _machine.setPortInput(dragonball::portF, plugged ? 0x7f : 0xff);
+    _machine.setPortInput(dragonball::portM, plugged ? 0xfd : 0xff);
+    _usbChip.setVbus(plugged);
+    _usb->update();
+}
+
+void EmulatorSession::updateUsbInterrupt() {
+    _usb->update();
 }
 
 } // namespace matneo
