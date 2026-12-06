@@ -6,6 +6,7 @@
 // (MC68VZ328UM, table 3-1). See docs/dragonball.md.
 
 #include <array>
+#include <deque>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -183,8 +184,10 @@ public:
     uint8_t portData(int port) const;
     uint8_t portDirection(int port) const { return _registers[portOffset(port)]; }
 
-    // Bytes received on a UART (from the IR side or a test).
+    // Bytes received on a UART (from the IR side or a test). The FIFO holds
+    // 12 bytes on UART 1 and 64 on UART 2; more is an overrun.
     void receiveUart(int uart, uint8_t value);
+    size_t uartReceivePending(int uart) const { return _uartReceive[uart & 1].size(); }
 
 private:
     static uint16_t portOffset(int port);
@@ -223,8 +226,8 @@ private:
     std::array<int64_t, 2> _timerPrescale{};
     std::array<bool, 2> _timerStatusRead{};
     uint32_t _rtcSubsecond = 0; // CLK32 ticks within the current second
-    std::array<uint8_t, 2> _uartReceive{};
-    std::array<bool, 2> _uartReceiveReady{};
+    std::array<std::deque<uint8_t>, 2> _uartReceive{};
+    std::array<uint8_t, 2> _uartLastReceived{};
 };
 
 } // namespace matneo

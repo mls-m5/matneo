@@ -162,7 +162,7 @@ void DragonBall::reset() {
     _timerPrescale = {};
     _timerStatusRead = {};
     _rtcSubsecond = 0;
-    _uartReceiveReady = {};
+    for (auto &fifo : _uartReceive) fifo.clear();
     updateClock();
 }
 
@@ -233,9 +233,19 @@ void DragonBall::readSpecial(uint16_t offset) {
     case URX2: {
         const int uart = (offset & 0xff0) == 0x900 ? 0 : 1;
         const uint16_t base = uart ? URX2 : URX1;
-        _registers[base] = _uartReceiveReady[uart] ? 0x20 : 0x00;
-        _registers[base + 1] = _uartReceive[uart];
-        if (offset == base + 1) _uartReceiveReady[uart] = false;
+        auto &fifo = _uartReceive[uart];
+        const size_t capacity = uart ? 64 : 12;
+        uint8_t status = 0;
+        if (!fifo.empty()) status |= 0x20; // DATA READY
+        if (fifo.size() >= capacity / 2) status |= 0x40;
+        if (fifo.size() >= capacity) status |= 0x80;
+        _registers[base] = status;
+        _registers[base + 1] = fifo.empty() ? _uartLastReceived[uart] : fifo.front();
+        if (offset == base + 1 && !fifo.empty()) {
+            _uartLastReceived[uart] = fifo.front();
+            fifo.pop_front();
+            updateInterrupts();
+        }
         break;
     }
     case UTX1:
@@ -439,6 +449,24 @@ void DragonBall::updateInterrupts() {
     if (rtcStatus & 0xff00) _pending |= 1u << irqRealTime;
     else _pending &= ~(1u << irqRealTime);
 
+    // UARTs: the transmit FIFO is always empty (bytes leave at once).
+    for (int uart = 0; uart < 2; ++uart) {
+        const uint16_t control = get16(static_cast<uint16_t>(uart ? USTCNT2 : USTCNT1));
+        const size_t pending = _uartReceive[uart].size();
+        const size_t capacity = uart ? 64 : 12;
+        bool active = false;
+        if (control & 0x8000) {
+            if ((control & 0x4000) && (((control & 0x0008) && pending) || ((control & 0x0010) && pending >= capacity / 2) ||
+                                       ((control & 0x0020) && pending >= capacity))) {
+                active = true;
+            }
+            if ((control & 0x2000) && (control & 0x0007)) active = true;
+        }
+        const uint32_t bit = 1u << (uart ? irqUart2 : irqUart1);
+        if (active) _pending |= bit;
+        else _pending &= ~bit;
+    }
+
     // Keyboard interrupt: a port D input pin enabled in PDKBEN is low.
     const uint8_t keyboardEnable = _registers[PDKBEN] & static_cast<uint8_t>(~_registers[PDDIR]);
     const uint8_t pins = keyboardEnable ? (portInput ? portInput(portD) : 0xff) : 0xff;
@@ -582,8 +610,9 @@ void DragonBall::tick(int cycles) {
 
 void DragonBall::receiveUart(int uart, uint8_t value) {
     uart &= 1;
-    _uartReceive[uart] = value;
-    _uartReceiveReady[uart] = true;
+    auto &fifo = _uartReceive[uart];
+    if (fifo.size() < (uart ? 64u : 12u)) fifo.push_back(value);
+    updateInterrupts();
 }
 
 } // namespace matneo

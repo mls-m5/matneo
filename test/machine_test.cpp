@@ -100,6 +100,30 @@ TEST_CASE("timer 1 on CLK32 raises a level 6 interrupt") {
     EXPECT_EQ(db.interruptVector(6), 0x46);
 }
 
+TEST_CASE("UART 2 (IR) receive FIFO and transmit callback") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    std::vector<uint8_t> sent;
+    db.onUartTransmit = [&](int uart, uint8_t value) {
+        if (uart == 1) sent.push_back(value);
+    };
+    db.write16(dragonball::USTCNT2, 0xe008); // enable, RX, TX, RX ready interrupt
+    db.write16(dragonball::IMR, 0x00ff);
+    db.write16(dragonball::IMR + 2, 0xefff); // unmask UART 2
+    db.write8(dragonball::UTX2 + 1, 0x55);
+    EXPECT_EQ(sent.size(), 1u);
+    EXPECT_EQ(db.interruptLevel(), 0);
+    db.receiveUart(1, 0xc0);
+    db.receiveUart(1, 0x01);
+    EXPECT_EQ(db.interruptLevel(), 5); // ILCR reset value: UART 2 at level 5
+    EXPECT_EQ((db.read16(dragonball::URX2) & 0x20ff), 0x20c0);
+    EXPECT_EQ((db.read16(dragonball::URX2) & 0x20ff), 0x2001);
+    EXPECT_EQ((db.read16(dragonball::URX2) & 0x2000), 0);
+    EXPECT_EQ(db.interruptLevel(), 0);
+}
+
 TEST_CASE("PC keys map to Neo matrix positions") {
     const auto a = keymap::positionForUsage(0x04);
     EXPECT_TRUE(a.has_value());
