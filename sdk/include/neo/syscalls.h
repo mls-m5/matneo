@@ -31,6 +31,8 @@ uint32_t _neo_WaitForKey(void);                           /* 34 */
 uint32_t _neo_GetKey(uint32_t processSpecialKeys);        /* 37 */
 void DrainKeyBuffer(void);                                /* 38 */
 uint32_t _neo_IsKeyReady(void);                           /* 39 */
+void ScanKeyboard(void); /* 41: one pass of the OS's keyboard scan; can take up to 0.5 s */
+uint32_t _neo_IsKeyDownNow(void);                         /* 44 */
 uint32_t _neo_GetKeyReleaseEvents(void);                  /* 51 */
 /* 52: with release events on, the OS also queues key releases (event |
  * NEO_KEY_UP) and its event loop passes every key event to the applet as
@@ -80,6 +82,8 @@ static inline uint16_t WaitForKey(void) { return (uint16_t)_neo_WaitForKey(); }
 /* The oldest key event, or 0 when none is queued. */
 static inline uint16_t GetKey(int processSpecialKeys) { return (uint16_t)_neo_GetKey(processSpecialKeys != 0); }
 static inline int IsKeyReady(void) { return (uint8_t)_neo_IsKeyReady() != 0; }
+/* True while any key is held, read from the matrix (fast, no queue). */
+static inline int IsKeyDownNow(void) { return (uint8_t)_neo_IsKeyDownNow() != 0; }
 static inline int GetKeyReleaseEvents(void) { return (uint8_t)_neo_GetKeyReleaseEvents() != 0; }
 
 #endif
