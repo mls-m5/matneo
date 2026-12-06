@@ -1,0 +1,129 @@
+'use strict';
+// matneo web page: keeps the user's firmware and the emulator state in
+// IndexedDB (IDBFS at /neo) and starts the C++ frontend once the firmware is
+// there. The firmware never leaves the browser. See docs/web.md.
+
+const firmwareDir = '/neo/firmware';
+const setupBox = document.getElementById('setup');
+const statusLine = document.getElementById('status');
+const canvas = document.getElementById('canvas');
+let started = false;
+
+function status(text) {
+  statusLine.textContent = text;
+}
+
+var Module = {
+  canvas,
+  print: (text) => console.log(text),
+  printErr: (text) => console.warn(text),
+  onRuntimeInitialized() {
+    const fs = Module.FS;
+    fs.mkdir('/neo');
+    fs.mount(IDBFS, {}, '/neo');
+    fs.syncfs(true, (error) => {
+      if (error) console.error('matneo: reading IndexedDB failed', error);
+      try { fs.mkdir(firmwareDir); } catch (e) { /* already there */ }
+      checkFirmware();
+    });
+  },
+};
+
+function exists(path) {
+  try { Module.FS.stat(path); return true; } catch (e) { return false; }
+}
+
+function checkFirmware() {
+  if (started) return;
+  if (exists(firmwareDir + '/smallos3kneorom.os3kos') && exists(firmwareDir + '/os3kneorom.os3kos')) {
+    start();
+  } else {
+    setupBox.hidden = false;
+    status('Waiting for the firmware files.');
+  }
+}
+
+function start() {
+  started = true;
+  setupBox.hidden = true;
+  status('Running. Click the screen if the keyboard does not respond.');
+  Module.callMain(['--firmware', firmwareDir]);
+  canvas.focus();
+}
+
+function text(bytes, offset, length) {
+  return String.fromCharCode(...bytes.subarray(offset, offset + length));
+}
+
+// Decides by content, not only by name, where a file belongs.
+function classify(name, bytes) {
+  const signature = bytes.length >= 4 ? ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0 : 0;
+  if (signature === 0xc0ffeead) {
+    const id = (bytes[0x14] << 8) | bytes[0x15];
+    if (id === 0) return null; // the System dump read from a device: not an applet
+    return name.toLowerCase().replace(/\.os3kapp$/i, '') + '.os3kapp';
+  }
+  if (bytes.length > 0x412 && text(bytes, 0x400, 18) === 'OS 3KNeo Small ROM') return 'smallos3kneorom.os3kos';
+  if (bytes.length > 0x60000 && text(bytes, 6, 12) === 'System 3 Neo') return 'os3kneorom.os3kos';
+  return null;
+}
+
+async function addFiles(files) {
+  if (started) {
+    status('The emulator is running; use "Forget firmware and state" to start over with other files.');
+    return;
+  }
+  const skipped = [];
+  for (const file of files) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const target = classify(file.name, bytes);
+    if (target) Module.FS.writeFile(firmwareDir + '/' + target, bytes);
+    else skipped.push(file.name);
+  }
+  if (skipped.length) status('Not used: ' + skipped.join(', '));
+  Module.FS.syncfs(false, (error) => {
+    if (error) console.error('matneo: saving to IndexedDB failed', error);
+    checkFirmware();
+  });
+}
+
+document.getElementById('files').addEventListener('change', (event) => addFiles(event.target.files));
+document.addEventListener('dragover', (event) => { event.preventDefault(); setupBox.classList.add('drag'); });
+document.addEventListener('dragleave', () => setupBox.classList.remove('drag'));
+document.addEventListener('drop', (event) => {
+  event.preventDefault();
+  setupBox.classList.remove('drag');
+  addFiles(event.dataTransfer.files);
+});
+
+document.getElementById('forget').addEventListener('click', () => {
+  // IDBFS keeps the mount point's files in a database named after it.
+  const request = indexedDB.deleteDatabase('/neo');
+  request.onsuccess = request.onerror = request.onblocked = () => location.reload();
+});
+
+// All keys belong to the Neo while it runs (F1-F12, Tab, Backspace, arrows,
+// Ctrl+Shift+R...): stop the browser's own actions. SDL still gets the events.
+window.addEventListener('keydown', (event) => {
+  if (started && !(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLButtonElement)) {
+    event.preventDefault();
+  }
+}, true);
+
+// Save when the page is hidden or closed (the C++ side also saves every 10 s).
+function saveNow() {
+  if (started) Module._matneo_save();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+window.addEventListener('pagehide', saveNow);
+
+// Screenshots: the C++ side writes the PNG to the in-memory file system.
+window.matneoDownload = (name) => {
+  const data = Module.FS.readFile(name);
+  Module.FS.unlink(name);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([data], { type: 'image/png' }));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};

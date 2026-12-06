@@ -1,0 +1,84 @@
+# Web version
+
+The same frontend as the desktop program (`src/desktop_main.cpp`, SDL2), compiled with
+Emscripten. The page is plain: `web/index.html` and a small `web/app.js`.
+
+## Building and running locally
+
+```sh
+source /pis/tools/emsdk/env.sh        # emsdk 3.1.74, SDL2 port
+emcmake cmake -S . -B build-web
+cmake --build build-web --parallel
+cd build-web/site && python3 -m http.server 8000
+# open http://localhost:8000/
+```
+
+`build-web/site` holds `index.html`, `app.js`, `matneo.js` and `matneo.wasm`. Any static web
+server works; the page needs no special headers.
+
+## The firmware is never bundled
+
+- On the first visit the page asks for the files: a file picker, or drop them anywhere on
+  the page.
+  - `smallos3kneorom.os3kos` and `os3kneorom.os3kos` from NEO Manager are required.
+  - Any `.os3kapp` applets are optional: AlphaWord Plus, fonts and so on.
+- `app.js` sorts the files **by content**:
+  - an applet header (`C0FFEEAD`, ID ≠ 0) is an applet
+  - "OS 3KNeo Small ROM" at `0x400` is the Small ROM
+  - "System 3 Neo" at offset 6 is the OS package
+  - Other files, such as a `romdump.os3kos` read from a device, are not used.
+- The files are written to `/neo/firmware` in an IDBFS mount (the browser's IndexedDB) and
+  are never uploaded anywhere.
+- On later visits they are loaded from IndexedDB and the emulator starts at once.
+- The page calls `main` with `--firmware /neo/firmware`. The same option exists natively:
+  `matneo --firmware DIR` takes a flat directory with these files.
+- Applet order: AlphaWord (`$A000`) first, the rest by file name.
+
+## State
+
+- RAM and flash are kept in `/neo/neo.state`, also in IndexedDB, with the same format and
+  rules as the desktop:
+  - saved every 10 s when something changed
+  - saved when the page is hidden or closed (`visibilitychange`/`pagehide` call the
+    exported `matneo_save`)
+  - saved on Ctrl+Shift+Q
+- Every save is followed by `FS.syncfs(false)`.
+- "Forget firmware and state" deletes the IndexedDB database `/neo` and reloads the page.
+
+## Keyboard and host keys
+
+- Keys go to the Neo as on the desktop: SDL scancodes = HID usages, i.e. key positions,
+  whatever the PC's layout.
+- While the emulator runs, `app.js` calls `preventDefault()` on every keydown outside the
+  page's buttons, so F1–F12, Tab, Backspace, the arrows and Ctrl+Shift+R do not trigger the
+  browser.
+  - Browsers do not let a page block a few shortcuts, such as Ctrl+W, Ctrl+T and Ctrl+N.
+    Those keys cannot reach the Neo.
+
+| Keys | Action on the web |
+|---|---|
+| Ctrl+Shift+R | reset |
+| Ctrl+Shift+S | screenshot, downloaded as PNG |
+| Ctrl+Shift+F | fullscreen |
+| Ctrl+Shift+Q | save (a page cannot quit) |
+
+## How the C++ side differs (`__EMSCRIPTEN__`)
+
+- `main()` creates the `App` once and hands `App::frame()` to `emscripten_set_main_loop_arg`
+  (requestAnimationFrame). The native loop is not used.
+- The default state path is `/neo/neo.state`.
+- `save()` ends with `FS.syncfs(false)`. The screenshot is handed to `matneoDownload` in
+  `app.js`.
+- Exceptions use `-fwasm-exceptions`. The firmware loader reports bad files by throwing.
+
+## Test
+
+- `ctest --test-dir build-web` runs `wasm_boot_alphaword` when Node is installed.
+  - It uses `matneo-check-node.js`: `matneo-check` built from the same WebAssembly core,
+    with NODERAWFS.
+  - It boots the real firmware (from `MATNEO_DUMP_DIR`), answers the battery question and
+    types into AlphaWord.
+  - The LCD must match `test/expected/boot-alphaword.png`, the same picture as the native test.
+  - It is skipped (77) without the dumps.
+- The page itself (SDL in a browser, IndexedDB) has no automated test: there is no headless
+  browser in the build environment. `app.js` is checked with `node --check`.

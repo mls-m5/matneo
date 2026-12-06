@@ -31,7 +31,8 @@ build/matneo
 - The PC keyboard is the Neo's keyboard. Ctrl+Shift+R resets, Ctrl+Shift+S takes a
   screenshot, Ctrl+Shift+F toggles fullscreen, and Ctrl+Shift+Q quits.
 
-Details: [docs/frontends.md](docs/frontends.md).
+Details: [docs/frontends.md](docs/frontends.md). Web version (firmware chosen in the
+browser, kept in IndexedDB): [docs/web.md](docs/web.md).
 
 ## Documentation
 

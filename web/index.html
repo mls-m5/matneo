@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>matneo</title>
+<style>
+  body { margin: 0; background: #2b2f29; color: #e4e8dc; font: 15px/1.4 system-ui, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  canvas { display: block; width: 100%; max-width: 840px; height: auto; image-rendering: pixelated;
+           background: #b4bea0; outline: none; }
+  #setup { border: 2px dashed #8a9480; padding: 16px; margin-bottom: 12px; }
+  #setup.drag { border-color: #e4e8dc; }
+  #status { min-height: 1.4em; margin: 8px 0; color: #c8d0bc; }
+  ul { padding-left: 20px; margin: 6px 0; }
+  code { background: #3a4036; padding: 0 4px; }
+  button { font: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>matneo – AlphaSmart Neo emulator</h1>
+  <section id="setup" hidden>
+    <p>matneo needs the Neo firmware from NEO Manager (it is not included here). Choose or drop:</p>
+    <ul>
+      <li><code>smallos3kneorom.os3kos</code> and <code>os3kneorom.os3kos</code> (required)</li>
+      <li>any <code>.os3kapp</code> applets, e.g. AlphaWord Plus and the fonts</li>
+    </ul>
+    <p><input id="files" type="file" multiple accept=".os3kos,.os3kapp,.OS3KApp"></p>
+    <p>The files stay in this browser (IndexedDB) and are never uploaded.</p>
+  </section>
+  <canvas id="canvas" width="840" height="243" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="status">Loading…</div>
+  <p>Type on your keyboard. Ctrl+Shift+R reset, Ctrl+Shift+S screenshot, Ctrl+Shift+F fullscreen,
+     Ctrl+Shift+Q save. First start: answer the battery question with Y, then Enter.
+     <button id="forget" type="button">Forget firmware and state</button></p>
+</main>
+<script src="app.js"></script>
+<script src="matneo.js"></script>
+</body>
+</html>

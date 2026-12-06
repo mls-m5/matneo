@@ -77,6 +77,50 @@ if(NOT EMSCRIPTEN)
     endif()
 endif()
 
+# The web build (docs/web.md): `emcmake cmake -S . -B build-web`. The site
+# (index.html, app.js, matneo.js, matneo.wasm) goes to build-web/site. The
+# firmware is never bundled: the page asks the user for the files and keeps
+# them in IndexedDB.
+if(EMSCRIPTEN)
+    # Native WebAssembly exceptions (the firmware loader throws on bad files).
+    target_compile_options(matneo_core PUBLIC -fwasm-exceptions)
+    set(site_dir "${CMAKE_CURRENT_BINARY_DIR}/site")
+    add_executable(matneo src/desktop_main.cpp)
+    target_link_libraries(matneo PRIVATE matneo_core)
+    target_compile_options(matneo PRIVATE -sUSE_SDL=2)
+    target_link_options(matneo PRIVATE
+        -fwasm-exceptions
+        -sUSE_SDL=2
+        -lidbfs.js
+        -sINVOKE_RUN=0
+        -sALLOW_MEMORY_GROWTH=1
+        -sSTACK_SIZE=1MB
+        -sEXPORTED_FUNCTIONS=_main,_matneo_save
+        -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString
+    )
+    set_target_properties(matneo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${site_dir}" SUFFIX ".js")
+    foreach(asset IN ITEMS index.html app.js)
+        configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
+    endforeach()
+
+    # matneo-check for Node (files through NODERAWFS): the same core compiled
+    # to WebAssembly, so ctest in the web build boots the real firmware.
+    add_executable(matneo-check-node src/check_main.cpp)
+    target_link_libraries(matneo-check-node PRIVATE matneo_core)
+    target_compile_definitions(matneo-check-node PRIVATE MATNEO_DUMP_DIR="${MATNEO_DUMP_DIR}")
+    target_link_options(matneo-check-node PRIVATE -fwasm-exceptions -sNODERAWFS=1 -sENVIRONMENT=node
+                        -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1 -sSTACK_SIZE=4MB)
+    set_target_properties(matneo-check-node PROPERTIES SUFFIX ".js")
+    find_program(NODE_EXECUTABLE node)
+    if(NODE_EXECUTABLE)
+        enable_testing()
+        add_test(NAME wasm_boot_alphaword COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_BINARY_DIR}/matneo-check-node.js"
+            --seconds 16 --press 2:Y --press 3:Enter --type "12:hej matneo"
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/boot-alphaword.png")
+        set_tests_properties(wasm_boot_alphaword PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+endif()
+
 # The native frontend (docs/frontends.md).
 if(MATNEO_BUILD_GUI AND NOT EMSCRIPTEN)
     find_package(SDL2 REQUIRED)
