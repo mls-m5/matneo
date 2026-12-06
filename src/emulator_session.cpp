@@ -2,6 +2,7 @@
 
 #include "keymap.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -146,7 +147,16 @@ void EmulatorSession::reset() {
 }
 
 void EmulatorSession::run(double seconds) {
-    _machine.run(static_cast<int64_t>(seconds * _machine.dragonBall().systemClock()));
+    // In slices, so a change of the system clock (the OS raises the PLL at
+    // boot) still gives the requested emulated time.
+    while (seconds > 1e-9) {
+        const double slice = std::min(seconds, 0.001);
+        const uint32_t clock = _machine.dragonBall().systemClock();
+        const uint64_t start = _machine.cycles();
+        _machine.run(static_cast<int64_t>(slice * clock));
+        seconds -= static_cast<double>(_machine.cycles() - start) / clock;
+        if (_machine.cycles() == start) break; // powered off or halted
+    }
 }
 
 void EmulatorSession::pressPowerKey() {
