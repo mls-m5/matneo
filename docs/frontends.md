@@ -56,7 +56,12 @@ build/matneo --fresh              # start from the firmware files again
     PC's layout.
   - SDL key repeats are not passed on, because the Neo repeats itself.
   - All held keys are released when the window loses focus.
-  - Pause is the Neo's on/off key and Insert the second special key (`keymap.h`).
+  - Pause is the Applets key and Insert the Send key (`keymap.h`).
+  - F13 or Ctrl+Shift+P is the on/off key (`EmulatorSession::pressPowerKey`). Off, the screen
+    is blank and the CPU does not run; the OS also switches off by itself after 4 idle minutes.
+    For Two-Button On, hold Enter while pressing it.
+  - The panel colours follow the LCD contrast (Control Panel, "Set screen contrast"):
+    `Lcd::darkGray`/`lightGray`, the OS's default 43 gives the usual colours.
 - **Host keys**: Ctrl+Shift plus a letter, never sent to the Neo. F11, F12 and Pause belong
   to the Neo.
 
@@ -66,6 +71,7 @@ build/matneo --fresh              # start from the firmware files again
 | Ctrl+Shift+S | screenshot `matneo-YYYYMMDD-HHMMSS.png` (3×, grey) in the current directory |
 | Ctrl+Shift+F | fullscreen on/off (desktop resolution) |
 | Ctrl+Shift+Q | quit (saves) |
+| Ctrl+Shift+P | the Neo's on/off key (also F13) |
 
 - **IR**: with `--ir-log`, bytes the Neo sends on UART 2 are printed to stderr as `IR: xx`.
   With `--ir-socket`, they go to the other program.

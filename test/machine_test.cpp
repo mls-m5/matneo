@@ -191,6 +191,54 @@ TEST_CASE("UART receive: off receiver ignores bytes, OLD DATA after 30 idle bit 
     EXPECT_EQ((db.read16(dragonball::URX2) & 0x30ff), 0x3022); // DATA READY + OLD DATA
 }
 
+TEST_CASE("a falling edge on PG2 switches the power off; power on is a reset") {
+    Machine machine;
+    // move.b #4,$f431.w (PGDATA); move.b #4,$f430.w (PGDIR); move.b #0,$f431.w
+    machine.setFlash(flashWithProgram({0x11fc, 0x0004, 0xf431, 0x11fc, 0x0004, 0xf430, 0x11fc, 0x0000, 0xf431}));
+    machine.reset();
+    int offCalls = 0;
+    machine.onPowerOff = [&] { ++offCalls; };
+    machine.step();
+    machine.step();
+    EXPECT_FALSE(machine.poweredOff()); // PG2 high as an output: on
+    machine.step();
+    EXPECT_TRUE(machine.poweredOff());
+    EXPECT_EQ(offCalls, 1);
+    const uint64_t instructions = machine.cpu().instructionCount();
+    EXPECT_TRUE(machine.step() > 0); // time passes, nothing runs
+    EXPECT_EQ(machine.cpu().instructionCount(), instructions);
+    machine.powerOn();
+    EXPECT_FALSE(machine.poweredOff());
+    EXPECT_EQ(machine.cpu().pc(), 0x400100u);
+}
+
+TEST_CASE("battery sense: PM5 rises 26 cycles per count after PM4 falls") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x60fe})); // bra.s * (the CPU just spins)
+    machine.reset();
+    const auto pm5 = [&] { return (machine.read8(0xfffff449) & 0x20) != 0; };
+    EXPECT_TRUE(pm5()); // idle: high
+    // 4500 mV: the OS computes 7881064 / n + 997, so n = 2249 passes of 26 cycles.
+    machine.write8(0xfffff449, 0x10); // PM4 high: the capacitor charges
+    EXPECT_FALSE(pm5());
+    machine.write8(0xfffff449, 0x00); // PM4 low: the count starts
+    EXPECT_FALSE(pm5());
+    machine.run(2249 * 26 - 40);
+    EXPECT_FALSE(pm5());
+    machine.run(60);
+    EXPECT_TRUE(pm5());
+    // A lower voltage takes longer: 3400 mV, n = 3279.
+    machine.setBatteryMillivolts(3400);
+    machine.write8(0xfffff449, 0x10);
+    pm5();
+    machine.write8(0xfffff449, 0x00);
+    pm5();
+    machine.run(2249 * 26 + 60);
+    EXPECT_FALSE(pm5());
+    machine.run((3279 - 2249) * 26);
+    EXPECT_TRUE(pm5());
+}
+
 TEST_CASE("PC keys map to Neo matrix positions") {
     const auto a = keymap::positionForUsage(0x04);
     EXPECT_TRUE(a.has_value());

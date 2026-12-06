@@ -85,11 +85,12 @@ void writeGrayPng(const std::string &path, unsigned width, unsigned height, cons
     }
 }
 
-std::vector<uint8_t> lcdToGray(const uint8_t *pixels, unsigned width, unsigned height, unsigned scale) {
+std::vector<uint8_t> lcdToGray(const uint8_t *pixels, unsigned width, unsigned height, unsigned scale, uint8_t dark,
+                               uint8_t light) {
     std::vector<uint8_t> out(size_t{width} * scale * height * scale);
     for (unsigned y = 0; y < height * scale; ++y) {
         for (unsigned x = 0; x < width * scale; ++x) {
-            out[size_t{y} * width * scale + x] = pixels[size_t{y / scale} * width + x / scale] ? 0x20 : 0xc8;
+            out[size_t{y} * width * scale + x] = pixels[size_t{y / scale} * width + x / scale] ? dark : light;
         }
     }
     return out;

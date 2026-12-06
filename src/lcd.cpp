@@ -1,5 +1,7 @@
 #include "lcd.h"
 
+#include <algorithm>
+
 namespace matneo {
 
 St7565::St7565() {
@@ -137,6 +139,14 @@ void Lcd::reset() {
 bool Lcd::pixel(int x, int y) const {
     if (x < 0 || x >= kWidth) return false;
     return x < St7565::kColumns ? _chips[Left].pixel(x, y) : _chips[Right].pixel(x - St7565::kColumns, y);
+}
+
+uint8_t Lcd::darkGray(int volume) {
+    return static_cast<uint8_t>(std::clamp(0x20 - (volume - kOsVolume) * 4, 0x00, 0xc8));
+}
+
+uint8_t Lcd::lightGray(int volume) {
+    return static_cast<uint8_t>(std::clamp(0xc8 - std::max(0, volume - kOsVolume) * 3, 0x20, 0xc8));
 }
 
 std::array<uint8_t, Lcd::kWidth * Lcd::kHeight> Lcd::pixels() const {

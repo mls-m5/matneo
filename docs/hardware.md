@@ -177,7 +177,9 @@ All reported by neo-re and asneo-emu unless marked.
 - Interrupt controller: `IVR = 0x40`, so the user vectors are 0x40.. (verified).
   - The USB chip is wired to INT5 (asneo-emu R16).
   - Port D keyboard interrupts (`PDKBEN`, `PDIRQEN`) wake the device on a key press.
-  - **Open**: the exact IRQ wiring for the power key and the battery monitor.
+  - The OS's interrupt handlers (vectors `$10C..$118`, callbacks at `$489A`, OS 3.14 at
+    `$42022C..$4203CE`) serve only TMR1, TMR2, UART1/2, RTC, WDT, KB and IRQ5 (USB). No
+    external IRQ pin is used for the power key or the battery (see Power below).
 
 ## LCD
 
@@ -286,7 +288,8 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
 - Names are the HID usages the UK firmware sends in keyboard mode.
 - The Neo-specific keys map to function keys: Applets, Send, Find, Print, Spell Check, Clear
   File, and the file keys "File 1..8" = F1..F8. ¹ Logical `0x2A` (row 7 col 4) and `0x50`
-  (row 1 col 6) have no HID usage; one is probably the on/off key.
+  (row 1 col 6) have no HID usage: they are Send and Delete (betawise `KEY_SEND`,
+  `KEY_DELETE`). The on/off key is not in the matrix (see Power).
 - **Open**: map each function-key usage to its printed key label. The user manual is in
   `neo-manager-files-uk/files/neousermanualuk.pdf`.
 - **The tables are language specific.** The US 2013 OS used by asneo-emu has Enter at row 9
@@ -366,10 +369,42 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
 
 ## Other I/O
 
-- Power:
+- Power (OS 3.14, verified in the code and in the emulator):
   - Three AA cells; the SRAM is kept alive by a lithium coin cell.
-  - The battery voltage is measured; there is a low-battery message `0x25`.
-  - **Open**: the ADC/comparator pin.
+  - **On/off key**: not in the key matrix and not a CPU input. It drives the power circuit:
+    pressing it powers the Neo up, which resets the CPU; the OS starts warm (RAM marker at
+    `$400`) and AlphaWord comes back with its text. The Two-Button On check proves the key is
+    not in the matrix: with the option on (RAM `$7DC0`, Control Panel), the power-on code
+    at `$426786` counts the held matrix keys and goes on only if exactly one is held and it
+    is position `$29` (selector 9, bit 2 = Enter); otherwise it shows "Two-button On Option
+    is enabled…" and switches off again. The check is skipped on external power (below).
+  - **Switching off**: the OS pulses **PG2** low for 100 ms (`PGDATA` bit 2, an output set
+    high at `$426756`; pulse at `$426A9E` and `$426ADC`). That cuts the power.
+  - **Auto power-off**: an RTC alarm (callback `$426A9E`, ISR bit 4) after the idle time,
+    4 minutes by default (betawise `os3k_power.h`; matneo: 4 min after the last key).
+  - **Power source** (`$4257BC`, called at power-on and from the main loop through
+    `$4258A8`): pulses PB1 and returns 0 when PB1 stays low (batteries), else 6 if PF7 is
+    high, 4 if PM1 is high, 3 otherwise. **PF6** high means external power: the charger logic
+    in `$4258A8` (PE2, `$4273FC`) runs and the Two-Button On check is skipped. Meaning of the
+    codes 3/4/6: **open** (probably USB and AC adapter). The emulator defaults to batteries:
+    PB1 and PF6 low.
+  - **Battery voltage**: an RC timing loop, no ADC (`$4271C2`): set PM4, wait 100 loops,
+    mask interrupts, clear PM4, count `btst #5,PMDATA; dbne` passes (26 cycles each, at most
+    `$FFFF`) until **PM5** goes high. Raw count at `$7DDC`; normalised
+    `$7DE0 = $830 × raw / calibration` (calibration `$7DD8`, from flash `$4003F0` or `$830`);
+    millivolts `= 7881064 / normalised + 997` (`$427382`). Discharge percent from a curve per
+    battery type (`$7DD4`: 1 alkaline, table `$44C576`; 0 NiMH, `$44C5FA`): alkaline is 0 %
+    below 2340 (4.36 V) and 100 % above 3284 (3.40 V).
+  - **Low battery**: `$4273B0` measures every 10 minutes (every minute once low); at 98 %
+    discharged or more the main loop shows "Low Battery. Install new batteries." and sends
+    `MSG_LOW_BATTERY` (`$25`) to the applet. The Control Panel's "Display battery status"
+    shows 100 minus the percentage with a battery icon.
+  - The emulator: `Machine::setBatteryMillivolts` (default 4500 mV = full), PM5 rises
+    (7881064 / (mV − 997)) × 26 cycles after PM4 falls; `matneo-check --battery MV`,
+    `--battery-at T:MV`.
+  - **RTC**: the OS uses it as an elapsed-time base and for the auto power-off alarm only;
+    the Neo shows no clock or date (user manual), so the emulated RTC is not set from the
+    host time.
   - The Small ROM sets a GPIO bit and waits before LCD init (`0x004007F0..`). This is probably
     the LCD supply enable.
 - The Small ROM writes `0xFFFFF510..0xFFFFF514` (PWM2). **Open**: whether this drives the LCD

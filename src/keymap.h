@@ -21,6 +21,9 @@ namespace keymap {
 // HID usages for keys without a PC counterpart.
 constexpr int usageApplets = 0x48; // Pause: row 6 column 4 (also keypad Enter, Menu)
 constexpr int usageSend = 0x49;    // Insert: row 7 column 4
+// The on/off key is not in the matrix (it switches the power circuit):
+// F13, handled by EmulatorSession::setKey.
+constexpr int usagePower = 0x68;
 
 std::optional<KeyPosition> positionForUsage(int usage);
 

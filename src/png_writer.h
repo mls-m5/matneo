@@ -14,6 +14,7 @@ void writeGrayPng(const std::string &path, unsigned width, unsigned height, cons
 
 // The LCD (1 = dark) as a PNG scaled by `scale`, dark pixels near black on a
 // greenish-grey background like the Neo's panel.
-std::vector<uint8_t> lcdToGray(const uint8_t *pixels, unsigned width, unsigned height, unsigned scale);
+std::vector<uint8_t> lcdToGray(const uint8_t *pixels, unsigned width, unsigned height, unsigned scale,
+                               uint8_t dark = 0x20, uint8_t light = 0xc8);
 
 } // namespace matneo

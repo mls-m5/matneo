@@ -112,6 +112,16 @@ public:
 
     // Pixels row by row, kWidth x kHeight, 1 = dark.
     std::array<uint8_t, kWidth * kHeight> pixels() const;
+
+    // Contrast: the left controller's electronic volume drives the panel (the
+    // right one uses its supply). The OS sets 43; there a dark pixel is grey
+    // $20 and a light one $C8 (the colours of the screenshots). Higher values
+    // darken the dark pixels and, above 43, grey the light ones too; lower
+    // values fade the dark pixels until they vanish.
+    static constexpr int kOsVolume = 43;
+    int volume() const { return _chips[Left].volume(); }
+    static uint8_t darkGray(int volume);
+    static uint8_t lightGray(int volume);
     bool pixel(int x, int y) const;
 
     St7565 &controller(Controller controller) { return _chips[controller]; }

@@ -17,6 +17,9 @@
 // --files    list the OS's RAM file table at the end (docs/editor.md)
 // --save-state FILE  save RAM and flash at the end (the frontend's state file)
 // --load-state FILE  start from a saved state (RAM and flash) instead of fresh RAM
+// --hold T:SECONDS:KEY  hold KEY from T for SECONDS (e.g. Enter for Two-Button On)
+// --power T  press the on/off key at T seconds (may be repeated)
+// --battery MV   battery voltage in millivolts (default 4500); --battery-at T:MV changes it at T
 // --applet   FILE.os3kapp adds a SmartApplet to the flash image; may be repeated
 // --port     T:PORT:VALUE sets the input level of port PORT (A..M) to VALUE (hex) at T s
 // --press    T:KEY presses KEY (a name from keymap.cpp, e.g. Y, Enter, Space) at
@@ -130,6 +133,8 @@ int main(int argc, char **argv) {
         uint8_t value;
     };
     std::vector<PortEvent> portEvents;
+    std::vector<double> powerEvents;
+    std::vector<std::pair<double, int>> batteryEvents;
     std::vector<uint32_t> breakpoints;
     std::vector<std::pair<uint32_t, uint32_t>> memoryDumps;
     std::string ramPath;
@@ -141,14 +146,14 @@ int main(int argc, char **argv) {
     const auto parseHex = [](const char *text) {
         return static_cast<uint32_t>(std::strtoul(text[0] == '$' ? text + 1 : text, nullptr, 16));
     };
-    const auto addPress = [&](double time, std::string_view name, int target) {
+    const auto addPress = [&](double time, std::string_view name, int target, double duration = 0.1) {
         const auto position = keymap::positionForName(name);
         if (!position) {
             std::fprintf(stderr, "matneo-check: unknown key '%.*s'\n", static_cast<int>(name.size()), name.data());
             std::exit(2);
         }
         keyEvents.push_back({time, *position, true, target});
-        keyEvents.push_back({time + 0.1, *position, false, target});
+        keyEvents.push_back({time + duration, *position, false, target});
     };
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -184,12 +189,34 @@ int main(int argc, char **argv) {
             portEvents.push_back({std::atof(value.substr(0, first).c_str()), static_cast<int>(port),
                                   static_cast<uint8_t>(std::strtoul(value.substr(second + 1).c_str(), nullptr, 16))});
         }
+        else if (arg == "--power" && hasValue) powerEvents.push_back(std::atof(argv[++i]));
+        else if (arg == "--battery" && hasValue) batteryEvents.emplace_back(0.0, std::atoi(argv[++i]));
+        else if (arg == "--battery-at" && hasValue) {
+            const std::string value = argv[++i];
+            const auto colon = value.find(':');
+            if (colon == std::string::npos) {
+                std::fprintf(stderr, "matneo-check: --battery-at needs T:MILLIVOLTS\n");
+                return 2;
+            }
+            batteryEvents.emplace_back(std::atof(value.substr(0, colon).c_str()), std::atoi(value.substr(colon + 1).c_str()));
+        }
         else if (arg == "--ir-peer") irPeer = true;
         else if (arg == "--ir-log") irLog = true;
         else if (arg == "--peer-screen" && hasValue) peerScreenPath = argv[++i];
         else if (arg == "--peer-expect-screen" && hasValue) peerExpectPath = argv[++i];
         else if (arg == "--expect-ram" && hasValue) expectRam = argv[++i];
         else if (arg == "--peer-expect-ram" && hasValue) peerExpectRam = argv[++i];
+        else if (arg == "--hold" && hasValue) {
+            const std::string value = argv[++i];
+            const auto first = value.find(':');
+            const auto second = value.find(':', first + 1);
+            if (first == std::string::npos || second == std::string::npos) {
+                std::fprintf(stderr, "matneo-check: --hold needs T:SECONDS:KEY\n");
+                return 2;
+            }
+            addPress(std::atof(value.substr(0, first).c_str()), value.substr(second + 1), 0,
+                     std::atof(value.substr(first + 1, second - first - 1).c_str()));
+        }
         else if ((arg == "--press" || arg == "--type" || arg == "--peer-press" || arg == "--peer-type") && hasValue) {
             const int target = arg.rfind("--peer", 0) == 0 ? 1 : 0;
             const std::string value = argv[++i];
@@ -306,7 +333,22 @@ int main(int argc, char **argv) {
                 event.time = -1;
             }
         }
+        for (auto &time : powerEvents) {
+            if (time >= 0 && now >= time) {
+                session.pressPowerKey();
+                std::printf("%.3f s: on/off key, the Neo is now %s\n", now, session.poweredOff() ? "off" : "on");
+                time = -1;
+            }
+        }
+        for (auto &[time, millivolts] : batteryEvents) {
+            if (time >= 0 && now >= time) {
+                machine.setBatteryMillivolts(millivolts);
+                time = -1;
+            }
+        }
+        const bool wasOff = machine.poweredOff();
         now += static_cast<double>(machine.step()) / machine.dragonBall().systemClock();
+        if (!wasOff && machine.poweredOff()) std::printf("%.3f s: the OS switched the Neo off\n", now);
         // B follows A instruction by instruction, so IR bytes arrive within one instruction.
         while (peer && peerNow < now) {
             Machine &other = peer->machine();
@@ -325,6 +367,10 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (machine.poweredOff()) std::printf("the Neo is off\n");
+    std::printf("lcd: display %s, contrast (electronic volume) %d\n",
+                session.lcd().controller(Lcd::Left).displayOn() ? "on" : "off",
+                session.lcd().controller(Lcd::Left).volume());
     const auto regs = machine.cpu().registers();
     std::printf("after %llu cycles (%.3f s), %llu instructions: pc $%06X sr $%04X state %d\n",
                 static_cast<unsigned long long>(machine.cycles()),
@@ -348,7 +394,8 @@ int main(int argc, char **argv) {
     if (!screenPath.empty()) {
         const auto pixels = session.lcd().pixels();
         writeGrayPng(screenPath, Lcd::kWidth * 3, Lcd::kHeight * 3,
-                     lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3));
+                     lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3, Lcd::darkGray(session.lcd().volume()),
+                                    Lcd::lightGray(session.lcd().volume())));
         std::printf("screen written to %s\n", screenPath.c_str());
     }
     if (traceLength) std::printf("last instructions (registers before each):\n%s", tracer.formatTrace().c_str());
@@ -376,7 +423,8 @@ int main(int argc, char **argv) {
     if (!expectPath.empty()) {
         const auto pixels = session.lcd().pixels();
         const auto actual = encodeGrayPng(Lcd::kWidth * 3, Lcd::kHeight * 3,
-                                          lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3));
+                                          lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3, Lcd::darkGray(session.lcd().volume()),
+                                    Lcd::lightGray(session.lcd().volume())));
         const auto expected = firmware::readFile(expectPath);
         if (std::string(expected.begin(), expected.end()) != actual) {
             std::printf("screen differs from %s\n", expectPath.c_str());
@@ -390,7 +438,8 @@ int main(int argc, char **argv) {
         if (!peerScreenPath.empty()) {
             const auto pixels = peer->lcd().pixels();
             writeGrayPng(peerScreenPath, Lcd::kWidth * 3, Lcd::kHeight * 3,
-                         lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3));
+                         lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3, Lcd::darkGray(peer->lcd().volume()),
+                                    Lcd::lightGray(peer->lcd().volume())));
             std::printf("peer screen written to %s\n", peerScreenPath.c_str());
         }
     }
@@ -404,7 +453,8 @@ int main(int argc, char **argv) {
         if (peer) {
             const auto pixels = peer->lcd().pixels();
             const auto actual = encodeGrayPng(Lcd::kWidth * 3, Lcd::kHeight * 3,
-                                              lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3));
+                                              lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3, Lcd::darkGray(peer->lcd().volume()),
+                                    Lcd::lightGray(peer->lcd().volume())));
             const auto expected = firmware::readFile(peerExpectPath);
             same = std::string(expected.begin(), expected.end()) == actual;
         }

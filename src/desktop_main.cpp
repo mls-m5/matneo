@@ -55,6 +55,20 @@ constexpr int border = 8; // LCD pixels of background around the picture
 constexpr uint32_t colourLight = 0xffb4bea0;
 constexpr uint32_t colourDark = 0xff1c2418;
 
+// A grey level of the screenshots ($20 dark .. $C8 light at the OS's
+// contrast) as a panel colour between colourDark and colourLight.
+uint32_t panelColour(uint8_t gray) {
+    const double t = (0xc8 - gray) / double(0xc8 - 0x20); // 0 = light, 1 = dark, more is darker
+    uint32_t colour = 0xff000000;
+    for (int shift = 0; shift <= 16; shift += 8) {
+        const double from = (colourLight >> shift) & 0xff;
+        const double to = (colourDark >> shift) & 0xff;
+        const double value = std::clamp(from + (to - from) * t, 0.0, 255.0);
+        colour |= static_cast<uint32_t>(value + 0.5) << shift;
+    }
+    return colour;
+}
+
 struct Options {
     std::string dumpDir = MATNEO_DUMP_DIR;
     std::string firmwareDir; // a flat directory with the firmware files (instead of --dump)
@@ -405,7 +419,8 @@ private:
     }
 
     static bool isHostKey(SDL_Scancode code) {
-        return code == SDL_SCANCODE_R || code == SDL_SCANCODE_S || code == SDL_SCANCODE_F || code == SDL_SCANCODE_Q;
+        return code == SDL_SCANCODE_R || code == SDL_SCANCODE_S || code == SDL_SCANCODE_F || code == SDL_SCANCODE_Q ||
+               code == SDL_SCANCODE_P;
     }
 
     void hostCommand(SDL_Scancode code) {
@@ -417,6 +432,10 @@ private:
             break;
         case SDL_SCANCODE_S:
             screenshot();
+            break;
+        case SDL_SCANCODE_P: // the on/off key (also F13)
+            _session.pressPowerKey();
+            std::fprintf(stderr, "matneo: power %s\n", _session.poweredOff() ? "off" : "on");
             break;
         case SDL_SCANCODE_F: {
             const bool fullscreen = SDL_GetWindowFlags(_window.get()) & SDL_WINDOW_FULLSCREEN_DESKTOP;
@@ -442,12 +461,17 @@ private:
 
     void draw() {
         const auto pixels = _session.lcd().pixels();
+        // Contrast: the panel colours at the OS's volume, darker or lighter as
+        // the LCD's electronic volume says (Lcd::darkGray/lightGray).
+        const int volume = _session.lcd().volume();
+        const uint32_t dark = panelColour(Lcd::darkGray(volume));
+        const uint32_t light = panelColour(Lcd::lightGray(volume));
         void *target = nullptr;
         int pitch = 0;
         if (SDL_LockTexture(_texture.get(), nullptr, &target, &pitch) == 0) {
             for (int y = 0; y < lcdHeight; ++y) {
                 auto *row = reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(target) + y * pitch);
-                for (int x = 0; x < lcdWidth; ++x) row[x] = pixels[y * lcdWidth + x] ? colourDark : colourLight;
+                for (int x = 0; x < lcdWidth; ++x) row[x] = pixels[y * lcdWidth + x] ? dark : light;
             }
             SDL_UnlockTexture(_texture.get());
         }
@@ -475,7 +499,10 @@ private:
         std::strftime(name, sizeof name, "matneo-%Y%m%d-%H%M%S.png", std::localtime(&now));
         try {
             constexpr unsigned scale = 3;
-            writeGrayPng(name, lcdWidth * scale, lcdHeight * scale, lcdToGray(pixels.data(), lcdWidth, lcdHeight, scale));
+            const int volume = _session.lcd().volume();
+            writeGrayPng(name, lcdWidth * scale, lcdHeight * scale,
+                         lcdToGray(pixels.data(), lcdWidth, lcdHeight, scale, Lcd::darkGray(volume),
+                                   Lcd::lightGray(volume)));
             std::fprintf(stderr, "matneo: screenshot %s\n", name);
 #ifdef __EMSCRIPTEN__
             // Hand the PNG to the browser as a download, then drop the in-memory copy.

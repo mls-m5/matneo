@@ -89,6 +89,39 @@ if(NOT EMSCRIPTEN)
         add_test(NAME boot_alphaword COMMAND matneo-check --seconds 16 --press 2:Y --press 3:Enter
             --type "12:hej matneo" --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/boot-alphaword.png")
         set_tests_properties(boot_alphaword PROPERTIES SKIP_RETURN_CODE 77)
+        # Power, battery and contrast (docs/hardware.md, Power). The OS
+        # switches the Neo off after 4 idle minutes (RTC alarm, PG2 pulse).
+        add_test(NAME power_auto_off COMMAND matneo-check --seconds 250 --press 2:Y --press 3:Enter)
+        set_tests_properties(power_auto_off PROPERTIES PASS_REGULAR_EXPRESSION "the OS switched the Neo off")
+        # Off and on again with the on/off key: AlphaWord comes back with its text.
+        add_test(NAME power_cycle COMMAND matneo-check --seconds 25 --press 2:Y --press 3:Enter --type 12:hej
+            --power 20 --power 22
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/power-cycle.png")
+        # Two-Button On (Control Panel, 4 x Down, Enter, Enter): on/off alone is
+        # refused (the OS switches off again), with Enter held it stays on.
+        set(control_panel --press 2:Y --press 3:Enter --press 13:Applets --press 14:Down --press 14.4:Down
+            --press 14.8:Down --press 15.2:Down --press 16:Enter)
+        add_test(NAME power_two_button COMMAND matneo-check --seconds 40 ${control_panel}
+            --press 17:Down --press 17.4:Down --press 17.8:Down --press 18.2:Down --press 19:Enter --press 20:Enter
+            --power 22 --power 24 --hold 31.5:2:Enter --power 32)
+        set_tests_properties(power_two_button PROPERTIES PASS_REGULAR_EXPRESSION
+            "24.001 s: on/off key, the Neo is now on\n(log: [^\n]*\n)*[0-9.]+ s: the OS switched the Neo off\n(log: [^\n]*\n)*32.001 s: on/off key, the Neo is now on\n(log: [^\n]*\n)*lcd: display on")
+        # Battery status in the Control Panel (8 x Down) at 3.8 V: 63 %.
+        add_test(NAME battery_status COMMAND matneo-check --seconds 22 --battery 3800 ${control_panel}
+            --press 17:Down --press 17.4:Down --press 17.8:Down --press 18.2:Down --press 18.6:Down --press 19.0:Down
+            --press 19.4:Down --press 19.8:Down --press 20.6:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/battery-status.png")
+        # 3.4 V: the OS warns at boot (and sends MSG_LOW_BATTERY).
+        add_test(NAME battery_low COMMAND matneo-check --seconds 9 --battery 3400 --press 2:Y --press 3:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/battery-low.png")
+        # Contrast (Control Panel, 5 x Down, Enter, 8 x Up): volume 51, darker.
+        add_test(NAME lcd_contrast COMMAND matneo-check --seconds 25 ${control_panel}
+            --press 17:Down --press 17.4:Down --press 17.8:Down --press 18.2:Down --press 18.6:Down --press 19.4:Enter
+            --press 20.5:Up --press 20.9:Up --press 21.3:Up --press 21.7:Up --press 22.1:Up --press 22.5:Up
+            --press 22.9:Up --press 23.3:Up
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/lcd-contrast.png")
+        set_tests_properties(power_auto_off power_cycle power_two_button battery_status battery_low lcd_contrast
+            PROPERTIES SKIP_RETURN_CODE 77)
         # Two Neos in lockstep (docs/infrared.md): A types "hello beam" and sends
         # File 1 with Beamer, B receives it into File 1 and opens it in AlphaWord.
         add_test(NAME ir_beam COMMAND matneo-check --ir-peer --seconds 50

@@ -52,8 +52,12 @@ Source: ST7565R datasheet Ver 1.3 (`/pis/tools/docs/ST7565R.txt`).
 
   - The second byte of a two-byte command is taken from the command port and is not executed
     as a command.
-  - Power, bias, booster, resistor ratio and volume are only stored. Contrast is not applied
-    to the pixels; a frontend can read `volume()`.
+  - Power, bias, booster, resistor ratio and volume are only stored. The frontends and the
+    PNGs shade the pixels by the left controller's volume (`Lcd::darkGray`/`lightGray`): the
+    OS sets 43 at boot (dark `$20`, light `$C8`, the colours of the test screenshots); each
+    step up darkens the dark pixels by 4 grey levels and, above 43, the light ones by 3.
+  - When the Neo switches off, both controllers get `AE` (display off); they keep their
+    settings, as the OS's warm start after power-on only switches the display on again.
   - Power control does not blank the display, because the Neo's right controller gets `28`
     (all off) and is powered from the left one.
 - Pixel output:
@@ -75,5 +79,5 @@ Source: ST7565R datasheet Ver 1.3 (`/pis/tools/docs/ST7565R.txt`).
 - Timing and busy time.
 - The serial interface.
 - Power save (display off + all points on).
-- The real contrast curve.
+- The real contrast curve (the shading above is a plausible straight line).
 - The static indicator pin.

@@ -86,6 +86,12 @@ EmulatorSession::EmulatorSession()
     _usb->log = [this](const std::string &line) {
         if (onLog) onLog(line);
     };
+    // Off, the panel shows nothing. The controllers keep their settings: the
+    // OS's warm start after power-on only switches the display on again.
+    _machine.onPowerOff = [this] {
+        _lcd.writeCommand(Lcd::Left, 0xae);
+        _lcd.writeCommand(Lcd::Right, 0xae);
+    };
     _machine.dragonBall().onUartTransmit = [this](int uart, uint8_t value) {
         if (uart == 1 && onInfrared) onInfrared(value);
     };
@@ -136,7 +142,21 @@ void EmulatorSession::run(double seconds) {
     _machine.run(static_cast<int64_t>(seconds * _machine.dragonBall().systemClock()));
 }
 
+void EmulatorSession::pressPowerKey() {
+    if (_machine.poweredOff()) {
+        _flash.reset();
+        _machine.powerOn(); // a CPU reset; RAM and the LCD controllers keep their contents
+    }
+    else {
+        _machine.powerOff();
+    }
+}
+
 bool EmulatorSession::setKey(int usage, bool down) {
+    if (usage == keymap::usagePower) {
+        if (down) pressPowerKey();
+        return true;
+    }
     const auto position = keymap::positionForUsage(usage);
     if (!position) return false;
     _machine.setKey(position->row, position->column, down);

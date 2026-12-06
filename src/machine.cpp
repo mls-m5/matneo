@@ -29,7 +29,19 @@ const char *machine::deviceName(Device device) {
 Machine::Machine() {
     _dragonBall.portInput = [this](int port) -> uint8_t {
         if (port == dragonball::portD) return keyboardColumns() & _portInputs[dragonball::portD];
+        if (port == dragonball::portM) {
+            const uint8_t level = _portInputs[dragonball::portM];
+            return static_cast<uint8_t>(batteryComparator() ? level : (level & ~0x20));
+        }
         return _portInputs[static_cast<size_t>(port)];
+    };
+    // PG2 is the power latch's "off" input: a falling edge on the output
+    // switches the Neo off (OS 3.14 at $426A9E, $426ADC).
+    _dragonBall.onPortOutput = [this](int port, uint8_t value, uint8_t direction) {
+        if (port != dragonball::portG || !(direction & 0x04)) return;
+        const bool high = value & 0x04;
+        if (_powerPinHigh && !high) powerOff();
+        _powerPinHigh = high;
     };
     _dragonBall.onUnhandled = [this](uint16_t offset, bool write, uint32_t value, int) {
         char text[96];
@@ -49,6 +61,10 @@ void Machine::attach(Device device, IDevice *implementation) {
 }
 
 void Machine::reset() {
+    _poweredOff = false;
+    _powerPinHigh = false;
+    _batteryCharging = false;
+    _batteryCounting = false;
     _dragonBall.reset();
     _mapGeneration = ~0u;
     _cpu.reset();
@@ -234,7 +250,44 @@ uint32_t Machine::peek32(uint32_t address) const {
 
 // ---------------------------------------------------------------- running
 
+void Machine::powerOff() {
+    if (_poweredOff) return;
+    _poweredOff = true;
+    log("power off");
+    if (onPowerOff) onPowerOff();
+}
+
+void Machine::powerOn() {
+    reset();
+}
+
+// PM5 is the battery sense comparator. The OS raises PM4, waits, clears it
+// and counts loop passes (26 cycles each) until PM5 goes high; it converts
+// the count n to millivolts as 7881064 / n + 997 (OS 3.14 at $4271C2,
+// $427232, $427382, with the default calibration $830).
+bool Machine::batteryComparator() {
+    if (_dragonBall.peek8(0x449) & 0x10) {
+        _batteryCharging = true;
+        return false;
+    }
+    if (_batteryCharging) {
+        _batteryCharging = false;
+        _batteryCounting = true;
+        _batteryEdge = _cycles;
+    }
+    if (!_batteryCounting) return true;
+    const int above = _batteryMillivolts - 997;
+    const uint64_t passes = above > 0 ? std::min<uint64_t>(7881064 / static_cast<uint64_t>(above), 0xfffe) : 0xffff;
+    return _cycles - _batteryEdge >= passes * 26;
+}
+
 int Machine::step() {
+    if (_poweredOff) [[unlikely]] {
+        // Off: time passes (1 ms per call), nothing runs.
+        const int cycles = static_cast<int>(_dragonBall.systemClock() / 1000);
+        _cycles += static_cast<uint64_t>(cycles);
+        return cycles;
+    }
     if (onInstruction) [[unlikely]] onInstruction();
     int cycles = _cpu.step();
     if (_cpu.runState() == CpuRunState::Stopped) {

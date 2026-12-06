@@ -91,6 +91,21 @@ public:
     void setPortInput(int port, uint8_t value);
     uint8_t portInput(int port) const { return _portInputs[static_cast<size_t>(port)]; }
 
+    // Power (docs/hardware.md, Power). The OS switches the Neo off by pulsing
+    // PG2 low (auto power-off, the power-on check); the on/off key is not in
+    // the matrix but drives the power circuit directly. While off the CPU does
+    // not run (step() only lets time pass); RAM is kept. powerOn() is a reset.
+    bool poweredOff() const { return _poweredOff; }
+    void powerOff();
+    void powerOn();
+    // Called when the power goes off (by the OS or powerOff()).
+    std::function<void()> onPowerOff;
+
+    // Battery voltage in millivolts as the OS measures it (an RC timing loop
+    // on PM4/PM5, docs/hardware.md). Default 4500 (three fresh AA cells).
+    void setBatteryMillivolts(int millivolts) { _batteryMillivolts = millivolts; }
+    int batteryMillivolts() const { return _batteryMillivolts; }
+
     // Key matrix: row 0-15, column 0-7.
     void setKey(int row, int column, bool down);
     bool keyDown(int row, int column) const;
@@ -124,6 +139,7 @@ private:
 
     void updateMap() const;
     uint8_t keyboardColumns() const;
+    bool batteryComparator();
     void log(const std::string &text);
     void unmapped(uint32_t address, bool write, uint32_t value, int size);
 
@@ -133,11 +149,19 @@ private:
     std::vector<uint8_t> _flash = std::vector<uint8_t>(0x400000, 0xff);
     std::array<IDevice *, 7> _devices{};
     std::array<uint8_t, machine::keyRows> _keys{}; // bit per column, 1 = down
-    std::array<uint8_t, dragonball::portCount> _portInputs{0xff, 0xff, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
+    // Port B bit 1 and port F bit 6 low: running on batteries, no external
+    // power (OS 3.14 power source detection at $4257BC, docs/hardware.md).
+    std::array<uint8_t, dragonball::portCount> _portInputs{0xff, 0xfd, 0x00, 0xff, 0xff, 0xbf, 0xff, 0xff, 0xff, 0xff};
     mutable std::array<Window, 5> _windows{};
     mutable uint32_t _mapGeneration = ~0u;
     uint64_t _cycles = 0;
     int _unmappedLogged = 0;
+    bool _poweredOff = false;
+    bool _powerPinHigh = false;
+    int _batteryMillivolts = 4500;
+    bool _batteryCharging = false;
+    bool _batteryCounting = false;
+    uint64_t _batteryEdge = 0;
     bool _breakRequested = false;
 };
 

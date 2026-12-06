@@ -40,7 +40,13 @@ public:
     void run(double seconds);
 
     // Key by USB HID usage (= SDL scancode); false if the Neo has no such key.
+    // keymap::usagePower (F13) is the on/off key.
     bool setKey(int usage, bool down);
+
+    // The on/off key: switches the Neo on (a reset; RAM and flash are kept) or
+    // off. With the Two-Button On option, hold Enter while pressing it.
+    void pressPowerKey();
+    bool poweredOff() const { return _machine.poweredOff(); }
 
     const Lcd &lcd() const { return _lcd; }
     Machine &machine() { return _machine; }
