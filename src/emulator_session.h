@@ -6,6 +6,7 @@
 // web build.
 
 #include "flash.h"
+#include "isp1763.h"
 #include "lcd.h"
 #include "machine.h"
 
@@ -43,6 +44,12 @@ public:
     bool setKey(int usage, bool down);
 
     const Lcd &lcd() const { return _lcd; }
+    // The USB controller; a UsbHost talks to it (docs/usb.md).
+    Isp1763 &usbChip() { return _usbChip; }
+    // Plug the USB cable into a PC (VBUS and the OS's cable-detection pins).
+    void setUsbCable(bool plugged);
+    // Call after changing the chip from the host side, so its INT reaches the CPU.
+    void updateUsbInterrupt();
     Machine &machine() { return _machine; }
     Flash &flash() { return _flash; }
     bool flashChanged() const { return _flash.dirty(); }
@@ -55,6 +62,7 @@ private:
     Machine _machine;
     Flash _flash;
     Lcd _lcd;
+    Isp1763 _usbChip;
     std::unique_ptr<FlashPort> _flashPort;
     std::unique_ptr<LcdPort> _lcdLeft;
     std::unique_ptr<LcdPort> _lcdRight;

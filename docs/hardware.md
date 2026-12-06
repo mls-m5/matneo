@@ -322,8 +322,12 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
     (`0x0041FDD6`, called from `0x0041CCC4`, `0x0041D37E`, `0x0041D3F0`, `0x00440D40`,
     `0x00440EA2`) reads chip registers `0xD4` (2 bytes) and `0x18` (4 bytes); on the
     ISP1161A path it tests PB6 instead. USB start is `0x0045223E` (from `0x004401CC`), which
-    writes `0x2C` and reads `0x28` first. No USB access happens while AlphaWord idles, so
-    what triggers the detection is still **open**.
+    writes `0x2C` and reads `0x28` first.
+  - **Cable detection** (found in task U2): `0x004257BC` drives PF6/PB1 low, releases PB1 and
+    reads it. PB1 high means a cable; then PF7 high = type 6, PM1 high = type 4, otherwise
+    type 3 = USB to a PC. All pins read high in an unplugged emulator, so it reports type 6
+    and nothing happens. The emulator plugs in with PF7 = PM1 = 0 and VBUS. The full USB
+    model, the firmware's register use and the enumeration results are in [usb.md](usb.md).
 - Two USB personalities, same vendor `0x081E`:
   - **Keyboard mode**, PID `0xBD04`: a HID keyboard. "Send" types the text into the PC as
     key presses. This is the default when plugged in.

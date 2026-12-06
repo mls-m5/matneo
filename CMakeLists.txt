@@ -27,11 +27,14 @@ add_library(matneo_core STATIC
     src/flash.cpp
     src/inflate.cpp
     src/ir_link.cpp
+    src/isp1763.cpp
     src/keymap.cpp
     src/lcd.cpp
     src/machine.cpp
     src/neo_protocol.cpp
     src/png_writer.cpp
+    src/usb_host.cpp
+    src/usb_neo_transport.cpp
     src/syscall_names.cpp
 )
 target_include_directories(matneo_core PUBLIC src)
@@ -56,6 +59,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             lcd
             machine
             neo_protocol
+            usb
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matneo_core matneo_test_main)
@@ -95,6 +99,15 @@ if(NOT EMSCRIPTEN)
             --peer-expect-ram "hello beam"
             --peer-expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/ir-beam-received.png")
         set_tests_properties(ir_beam PROPERTIES SKIP_RETURN_CODE 77)
+        # USB (docs/usb.md): type into AlphaWord File 1, plug in, enumerate as the
+        # HID keyboard, switch to direct mode and read the files with NeoProtocol.
+        add_test(NAME usb_read_file COMMAND matneo-check --seconds 25 --press 2:Y --press 3:Enter
+            --type "12:usb test" --usb-enumerate 16 --usb-direct --usb-expect-file "usb test")
+        set_tests_properties(usb_read_file PROPERTIES SKIP_RETURN_CODE 77)
+        # Keyboard mode: the Send key makes the Neo type File 1 as HID reports.
+        add_test(NAME usb_keyboard_send COMMAND matneo-check --seconds 30 --press 2:Y --press 3:Enter
+            --type "12:usb test" --usb-enumerate 16 --usb-keyboard 10 --press 19:Send --usb-expect-file "usb test")
+        set_tests_properties(usb_keyboard_send PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
 
