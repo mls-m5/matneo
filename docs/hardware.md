@@ -304,6 +304,12 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
   - One board revision was reported with an **ISP1161A** instead.
   - The older AS3000 used a PDIUSBD11 over I²C on GPIO.
   - Reported, asneo-emu R12–R16 and betawise `research/usb`. **Open** which chip our unit has.
+  - The 2012 OS we run (3.14) talks to an **ISP1161A**-style four-port interface (verified
+    in the code at `0x0043FE80..0x0043FFAA`): `0x02000000` HC data, `0x02000002` HC command
+    (register index), `0x02000004` DC data, `0x02000006` DC command (`0xF6` = reset device).
+    The HC init writes HcFmInterval (`0x8D` ← `0x27782EDF`) and HcControl (`0x81`), as in
+    the ISP1161A datasheet. Before that it pulses PG3 (`PGDATA` bit 3) low, probably the
+    chip's reset. During a normal boot without a cable the emulator sees no USB access.
 - Two USB personalities, same vendor `0x081E`:
   - **Keyboard mode**, PID `0xBD04`: a HID keyboard. "Send" types the text into the PC as
     key presses. This is the default when plugged in.
