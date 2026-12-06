@@ -35,7 +35,7 @@ layouts, infrared messages). The stages are described in
 - [x] A3b: the editor saves to the OS file system (8 files like AlphaWord).
 - [x] A4: keyboard layouts in our own applets: US and Swedish (å ä ö), Cmd-L switches. The firmware's global layouts cannot be extended (docs/editor.md).
 - [x] A5a: IR link between two emulated Neos; the stock Beamer beams a file from one to the other ([docs/infrared.md](docs/infrared.md)).
-- [ ] A5b: our own IR Terminal applet that sends and receives arbitrary bytes.
+- [x] A5b: our own IR Terminal applet that sends and receives arbitrary bytes ([docs/ir-terminal.md](docs/ir-terminal.md)).
 
 ## USB
 
