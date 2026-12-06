@@ -19,7 +19,7 @@ layouts, infrared messages). The stages are described in
 - [x] M3: LCD (two ST7565R); `matneo-check --screen` writes a PNG.
 - [x] M4: keyboard matrix and keyboard interrupt; typing in AlphaWord works (test `boot_alphaword`).
 - [ ] M5: flash writes (M29W320EB command set done), saved between runs (state file in the frontend).
-- [ ] M6: sleep, battery, clock.
+- [x] M6: on/off (PG2 power circuit, auto power-off, Two-Button On), battery measurement (RC timing on PM4/PM5), contrast ([docs/hardware.md](docs/hardware.md)).
 
 ## Frontend
 
