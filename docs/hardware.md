@@ -156,7 +156,7 @@ All reported by neo-re and asneo-emu unless marked.
 | `0x00000E0A..0x00000E89` | 32 × `AppletHeader_t*` (slot 0 = System) |
 | `0x00000E8A` / `0x00000E8E` | applet flash area start / end |
 | `0x00000E92` | applet ID table |
-| `0x00000FDA` | AlphaWord file table |
+| `0x00000FD2` | file system folder table, 8 bytes per applet index (`0x00000FDA` = AlphaWord's); file entries from `0x000010D2`, 0x48 bytes each (verified, see [editor.md](editor.md)) |
 | `0x0000355E` | per-applet A5 table: `0x0007D800 − data_offset` |
 | `0x00003E8A` | current applet entry pointer (header + `entryPoint`) |
 | `0x00005D94` | high word of the 32-bit tick count; the low word is TCN1 |

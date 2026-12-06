@@ -9,9 +9,10 @@ core and the layouts are portable C, tested on the host by
 
 ## Use
 
-Open it from the SmartApplets menu (Applets key). The screen shows three
-rows of text (41 columns) and a status row with the layout and the text
-length.
+Open it from the SmartApplets menu (Applets key). Like AlphaWord it has
+eight files, switched with the File 1-8 keys. The screen shows three rows of
+text (41 columns) and a status row: the file (`*` while it has unsaved
+changes), the layout and the text length.
 
 | Key | Action |
 |---|---|
@@ -21,8 +22,9 @@ length.
 | Left, Right, Up, Down | move the cursor (Up/Down keep the column) |
 | Home, End | start/end of the line; with Cmd: of the text |
 | Backspace, Delete | delete before/at the cursor |
+| File 1 - File 8 | save the file and open another |
 | Cmd-L | switch the layout between Swedish and US |
-| Esc | leave (to the applet menu) |
+| Esc | save and leave (to the applet menu) |
 | Applets | the applet menu (handled by the OS) |
 
 The layouts follow the key positions. Swedish puts å, ö and ä where a
@@ -30,9 +32,44 @@ Swedish keyboard has them: `[` (right of P) = å, `;` (right of L) = ö,
 `'` = ä (shifted: Å, Ö, Ä); Option works as AltGr (`@ £ $ { [ ] } \ | ~`).
 The default is Swedish.
 
-The text (at most 16 KiB) stays in the applet's RAM: it survives leaving and
-opening the editor again, but not a reset or a battery change. Saving to the
-OS file system (so the text shows up like an AlphaWord file) is the next step.
+## Files
+
+The texts are files in the OS's RAM file system, in the editor's own folder:
+"File 1" to "File 8", tagged with the File 1-8 key codes (`$2D $2C $04 $0F
+$0E $0A $01 $27`) exactly like AlphaWord's, so file transfer tools find them
+the same way (neotools and NEO Manager read files per applet; see
+[usb-transfer.md](usb-transfer.md)). The text is stored as typed (Latin-1,
+`\r` for a new line), without formatting codes.
+
+- On first opening the editor creates the eight files (`FileCreate(0,
+  "File n", 512, 512)` and `FileAccessTag`, as AlphaWord does at its start).
+- The open file is edited in a RAM copy (at most 16 KiB). It is written back
+  when leaving the editor (Esc, the Applets key: `MSG_KILLFOCUS`), when
+  switching files and after 64 keys with unsaved changes: `FileOpen(id,
+  rewind)`, `FileWriteBuffer(overwrite)`, `FileSetCurrentLength(length)`,
+  `FileSetCurrentLength(-3)` (the saved length, as AlphaWord), `FileClose`.
+- Every `MSG_SETFOCUS` reads the file again, so changes made by a file
+  transfer show up. The cursor position of each file is kept in RAM.
+
+## The OS file system (OS 3.14)
+
+Found with `matneo-check --syscalls` on AlphaWord and in the OS code
+(`$43C33C`, the file lookup); field layout from betawise `os3k_file.h`.
+
+| Address | Content |
+|---|---|
+| `$0FD2` | folder table, 8 bytes per applet index (the index into the header table at `$0E0A`): `+0` address of the folder's first file entry, `+4` number of files, `+5` last used file (`$FF` none) |
+| `$10D2` | file entries, 0x48 bytes each, folders one after the other; the first is the clipboard (id `$CB`) |
+| `$35EC` | index of the applet whose folder is selected |
+
+A file entry: `+0` data address, `+4` length, `+8` saved length, `+$0C`
+capacity, `+$10` reserved length, `+$14` position, `+$18` password, `+$20`
+flags, `+$24..$33` mirror addresses, `+$34` name (16 bytes), `+$44` id
+(1-127 within the folder), `+$46` tag. The OS selects the running applet's
+folder itself; an applet's file ids are 1, 2, ... in its own folder.
+
+`matneo-check --files` prints this table (folder by folder, with the start
+of each text).
 
 ## How it gets the keys
 
@@ -66,6 +103,12 @@ applet (`$417B50`). The Applets key never reaches the applet.
   `test/expected/editor-typing.png`.
 - `applet_editor_reopen`: types "abc", Esc, opens the editor again; compares
   with `test/expected/editor-reopen.png`.
+- `applet_editor_files`: "ett" in File 1, File 2 key, "tva", Esc; the
+  `--files` listing must show both texts in matneo Edit's folder. Saves the
+  state (RAM and flash) with `--save-state`.
+- `applet_editor_reboot`: starts from that state (`--load-state`, a reset
+  with the RAM kept), opens the editor and presses File 1: "ett" comes from
+  the file system (`test/expected/editor-reboot.png`).
 
 ## On a real Neo
 

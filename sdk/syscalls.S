@@ -31,5 +31,22 @@
     neo_syscall 53, SleepCentiseconds
     neo_syscall 56, GetUptimeCentiseconds
     neo_syscall 57, GetUptimeMilliseconds
+    neo_syscall 100, FileSeek
+    neo_syscall 101, FileTell
+    neo_syscall 102, FileWriteBuffer
+    neo_syscall 103, FileReadBuffer
+    neo_syscall 106, FileGetCurrentId
+    neo_syscall 107, FileGetFreeSpace
+    neo_syscall 109, FileQuerySize
+    neo_syscall 110, FileSetCurrentLength
+    neo_syscall 111, FileGetCapacity
+    neo_syscall 114, FileOpen
+    neo_syscall 115, FileClose
+    neo_syscall 122, FileCreate
+    neo_syscall 123, FileDelete
+    neo_syscall 124, _neo_FileAccessName
+    neo_syscall 125, FileAccessTag
+    neo_syscall 126, FileFindByTag
+    neo_syscall 127, FileResolveId
 
     .section .note.GNU-stack,"",@progbits
