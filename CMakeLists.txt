@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(matneo LANGUAGES CXX)
+project(matneo LANGUAGES C CXX)
 
 # A plain `cmake -S . -B build` gives a fast build: Release unless a build type
 # is chosen (single-config generators).
@@ -38,6 +38,10 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     target_compile_options(matneo_core PRIVATE -Wall -Wextra)
 endif()
 
+# The editor applet's portable core, built for the host to test it.
+add_library(matneo_editor_host STATIC applets/editor/editor_core.c applets/editor/keyboard_layout.c)
+target_include_directories(matneo_editor_host PUBLIC applets/editor)
+
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
     add_library(matneo_test_main STATIC test/mls-unit-test/test_main.cpp)
     target_compile_features(matneo_test_main PUBLIC cxx_std_20)
@@ -54,6 +58,10 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
         target_link_libraries(${test_name}_test PRIVATE matneo_core matneo_test_main)
         add_test(NAME ${test_name} COMMAND ${test_name}_test)
     endforeach()
+    add_executable(editor_core_test test/editor_core_test.cpp)
+    target_link_libraries(editor_core_test PRIVATE matneo_editor_host matneo_test_main)
+    target_compile_features(editor_core_test PRIVATE cxx_std_20)
+    add_test(NAME editor_core COMMAND editor_core_test)
 endif()
 
 if(NOT EMSCRIPTEN)
