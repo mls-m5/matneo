@@ -9,7 +9,7 @@ layouts, infrared messages). The stages are described in
 
 - [x] C1: 68000 core with a small unit test.
 - [x] C2: SingleStepTests runner (`matneo-cputest`): state 1,000,057 of 1,000,060 (3 suspected test-data errors), cycles 100 % ([docs/cpu.md](docs/cpu.md)).
-- [ ] C3: disassembler and trace log.
+- [x] C3: disassembler (`matneo-dis`, 99.9 % agreement with capstone on the OS).
 
 ## Machine
 
@@ -23,7 +23,7 @@ layouts, infrared messages). The stages are described in
 
 ## Frontend
 
-- [ ] F1: native SDL window.
+- [x] F1: native SDL window (`matneo`, [docs/frontends.md](docs/frontends.md)).
 - [ ] F2: debugger tools.
 - [ ] F3: web build.
 
@@ -33,8 +33,9 @@ layouts, infrared messages). The stages are described in
 - [ ] A2: applet API docs and C library.
 - [ ] A3: our own text editor.
 - [ ] A4: keyboard layouts.
-- [ ] A5: infrared output.
+- [ ] A5: infrared output (UART 2 emulated; Beamer's IrDA frames come out).
 
 ## USB
 
-- [ ] U1–U3: document the USB modes, emulate them, file transfer tool.
+- [x] U1: [docs/usb-transfer.md](docs/usb-transfer.md): keyboard mode vs direct mode.
+- [ ] U2–U3: emulate the USB controller; file transfer tool.

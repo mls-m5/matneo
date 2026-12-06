@@ -73,6 +73,11 @@ Main goals, in order:
   system if the firmware allows it.
 - **A5 infrared.** Send arbitrary bytes over the IR port (UART/IrDA) from
   an applet; in the emulator the IR output is a log or a TCP/pipe endpoint.
+  Status: the emulated UART 2 already carries the Beamer applet's IrDA SIR
+  frames (discovery XID frames `FF… C0 FF 3F … C1`, seen with matneo-check).
+  Next: an IrLAP frame decoder for the log, an "IR cable" between two
+  emulator instances (so Beamer can beam from one emulated Neo to another),
+  and our own applet that programs UART 2 directly to send raw bytes.
 
 ## U – USB
 
