@@ -21,8 +21,10 @@ add_library(matneo_core STATIC
     src/cpu.cpp
     src/dragonball.cpp
     src/firmware.cpp
+    src/flash.cpp
     src/inflate.cpp
     src/keymap.cpp
+    src/lcd.cpp
     src/machine.cpp
 )
 target_include_directories(matneo_core PUBLIC src)
@@ -37,6 +39,8 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
 
     foreach(test_name IN ITEMS
             cpu
+            flash
+            lcd
             machine
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
