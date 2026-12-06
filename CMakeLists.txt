@@ -29,6 +29,7 @@ add_library(matneo_core STATIC
     src/keymap.cpp
     src/lcd.cpp
     src/machine.cpp
+    src/neo_protocol.cpp
     src/png_writer.cpp
     src/syscall_names.cpp
 )
@@ -53,6 +54,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             flash
             lcd
             machine
+            neo_protocol
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matneo_core matneo_test_main)
