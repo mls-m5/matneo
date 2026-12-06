@@ -9,7 +9,7 @@
 namespace matneo {
 
 // Slots 0..284 (Neo 3.21 has 285 slots, $A000..$A470).
-constexpr int kSyscallSlots = 285;
+constexpr int syscallSlots = 285;
 
 // Name of a slot, or nullptr when it is unknown or empty.
 const char *syscallName(int slot);

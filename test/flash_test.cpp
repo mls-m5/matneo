@@ -102,7 +102,7 @@ TEST_CASE("a broken unlock sequence returns to read array") {
 
 TEST_CASE("block erase clears one 8 KiB boot block or one 64 KiB main block") {
     Flash flash;
-    std::vector<uint8_t> zeros(Flash::kSize, 0);
+    std::vector<uint8_t> zeros(Flash::size, 0);
     flash.load(0, zeros);
     // Firmware sequence: F0, AA 55 80 AA 55, then $30 at the block.
     flash.write8(0xaaa, 0xf0);

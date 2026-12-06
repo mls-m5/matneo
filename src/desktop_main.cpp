@@ -51,8 +51,8 @@ using namespace matneo;
 
 namespace {
 
-constexpr int lcdWidth = Lcd::kWidth;
-constexpr int lcdHeight = Lcd::kHeight;
+constexpr int lcdWidth = Lcd::width;
+constexpr int lcdHeight = Lcd::height;
 constexpr double maxFrameSeconds = 0.1; // after a stall, do not try to catch up
 constexpr double autosaveSeconds = 10;
 constexpr int border = 8; // LCD pixels of background around the picture

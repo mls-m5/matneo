@@ -143,8 +143,8 @@ Cpu::Operand Cpu::resolve(int mode, int reg, int size) {
             if (size == Long) return {Operand::Immediate, fetch32()};
             return {Operand::Immediate, fetch16() & sizeMask(size)};
         default:
-            illegal();
-            throw AddressError{0, false, false}; // unreachable in practice, see execute()
+            // Not reached: every caller checks the mode first (illegal opcode).
+            return {Operand::Immediate, 0};
         }
     }
 }
@@ -777,7 +777,6 @@ void Cpu::executeMovem(uint16_t opcode) {
         }
         read16(address); // the 68000 reads one extra word
         if (mode == 3) _a[reg] = address;
-        _cycles += 4 - 4;
         return;
     }
     if (mode == 4) {
@@ -1390,11 +1389,6 @@ void Cpu::executeAndMul(uint16_t opcode) {
         _cycles += 2;
         return;
     }
-    if (opmode == 5 || opmode == 6) {
-        if (opmode == 5 && mode > 1) {
-            // AND Dn,<ea>.w handled below
-        }
-    }
     const int size = sizeFromBits(opmode & 3);
     if (opmode < 4) {
         if (!isData(mode, reg)) {
@@ -1570,10 +1564,6 @@ void Cpu::executeShift(uint16_t opcode) {
     }
     _cycles += size == Long ? 4 : 2;
     writeOperand({Operand::DataRegister, static_cast<uint32_t>(reg)}, size, result);
-}
-
-int Cpu::eaCycles(int, int, int) {
-    return 0;
 }
 
 } // namespace matneo

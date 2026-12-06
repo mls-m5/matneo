@@ -12,7 +12,7 @@ namespace matneo {
 
 namespace {
 
-constexpr std::array<const char *, kSyscallSlots> names = {
+constexpr std::array<const char *, syscallSlots> names = {
     "ClearScreen", // 0 $A000
     "SetCursor", // 1 $A004
     "GetCursorPos", // 2 $A008
@@ -303,7 +303,7 @@ constexpr std::array<const char *, kSyscallSlots> names = {
 } // namespace
 
 const char *syscallName(int slot) {
-    if (slot < 0 || slot >= kSyscallSlots) return nullptr;
+    if (slot < 0 || slot >= syscallSlots) return nullptr;
     return names[static_cast<size_t>(slot)];
 }
 

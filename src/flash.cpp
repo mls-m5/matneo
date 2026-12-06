@@ -8,14 +8,14 @@ namespace {
 
 constexpr uint32_t kWordUnlock1 = 0x555; // word addresses, decoded on A10..A0
 constexpr uint32_t kWordUnlock2 = 0x2aa;
-constexpr uint32_t kWordCfi = 0x55;
-constexpr uint32_t kBootBlockArea = 0x10000; // 8 x 8 KiB parameter blocks
-constexpr uint32_t kBootBlockSize = 0x2000;
-constexpr uint32_t kMainBlockSize = 0x10000;
+constexpr uint32_t wordCfi = 0x55;
+constexpr uint32_t bootBlockArea = 0x10000; // 8 x 8 KiB parameter blocks
+constexpr uint32_t bootBlockSize = 0x2000;
+constexpr uint32_t mainBlockSize = 0x10000;
 
 } // namespace
 
-Flash::Flash() : _bytes(kSize, 0xff) {}
+Flash::Flash() : _bytes(size, 0xff) {}
 
 void Flash::reset() {
     _mode = Mode::ReadArray;
@@ -26,16 +26,16 @@ uint16_t Flash::arrayWord(uint32_t offset) const {
 }
 
 uint16_t Flash::read16(uint32_t offset) const {
-    offset = (offset % kSize) & ~1u;
+    offset = (offset % size) & ~1u;
     const uint32_t word = offset >> 1;
     switch (_mode) {
     case Mode::Autoselect:
         // Selected by A1..A0 only (datasheet table 3).
         switch (word & 3) {
         case 0:
-            return kManufacturerId;
+            return manufacturerId;
         case 1:
-            return kDeviceId;
+            return deviceId;
         case 2:
             return 0; // block protection status: no block is protected
         default:
@@ -56,11 +56,11 @@ uint8_t Flash::read8(uint32_t offset) const {
 }
 
 void Flash::write16(uint32_t offset, uint16_t value) {
-    command((offset % kSize) & ~1u, value, 0xffff);
+    command((offset % size) & ~1u, value, 0xffff);
 }
 
 void Flash::write8(uint32_t offset, uint8_t value) {
-    offset %= kSize;
+    offset %= size;
     const uint16_t laneMask = (offset & 1) ? 0x00ff : 0xff00;
     // The 68000 drives a byte write on both data bus halves.
     command(offset & ~1u, static_cast<uint16_t>(value << 8 | value), laneMask);
@@ -96,7 +96,7 @@ void Flash::command(uint32_t offset, uint16_t value, uint16_t laneMask) {
     case Mode::ReadArray:
         if (atUnlock1 && data == 0xaa) {
             _mode = Mode::Unlock1;
-        } else if (word == kWordCfi && data == 0x98) {
+        } else if (word == wordCfi && data == 0x98) {
             _mode = Mode::CfiQuery;
         }
         // Anything else (stray 90/00, erase suspend B0, resume 30) is ignored.
@@ -135,14 +135,14 @@ void Flash::command(uint32_t offset, uint16_t value, uint16_t laneMask) {
         break;
     case Mode::EraseCommand:
         if (atUnlock1 && data == 0x10) {
-            erase(0, kSize);
+            erase(0, size);
         } else if (data == 0x30) {
             erase(blockStart(offset), blockSize(offset));
         }
         _mode = Mode::ReadArray;
         break;
     case Mode::Autoselect:
-        if (word == kWordCfi && data == 0x98) _mode = Mode::CfiQuery;
+        if (word == wordCfi && data == 0x98) _mode = Mode::CfiQuery;
         break;
     case Mode::CfiQuery:
         break; // only F0 leaves query mode
@@ -178,8 +178,8 @@ void Flash::erase(uint32_t start, uint32_t size) {
 }
 
 void Flash::load(uint32_t offset, std::span<const uint8_t> image) {
-    if (offset >= kSize) return;
-    const size_t count = std::min<size_t>(image.size(), kSize - offset);
+    if (offset >= size) return;
+    const size_t count = std::min<size_t>(image.size(), size - offset);
     std::copy_n(image.begin(), count, _bytes.begin() + offset);
 }
 
@@ -188,12 +188,12 @@ void Flash::eraseAll() {
 }
 
 uint32_t Flash::blockStart(uint32_t offset) {
-    offset %= kSize;
+    offset %= size;
     return offset - offset % blockSize(offset);
 }
 
 uint32_t Flash::blockSize(uint32_t offset) {
-    return (offset % kSize) < kBootBlockArea ? kBootBlockSize : kMainBlockSize;
+    return (offset % size) < bootBlockArea ? bootBlockSize : mainBlockSize;
 }
 
 uint16_t Flash::cfiWord(uint32_t index) {

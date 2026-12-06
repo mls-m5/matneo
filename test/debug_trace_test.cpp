@@ -62,7 +62,7 @@ TEST_CASE("syscall slots and names come from betawise's table") {
     EXPECT_EQ(std::string{syscallName(0)}, "ClearScreen");
     EXPECT_EQ(std::string{syscallName(34)}, "WaitForKey");
     EXPECT_TRUE(syscallName(16) == nullptr); // empty slot
-    EXPECT_TRUE(syscallName(kSyscallSlots) == nullptr);
+    EXPECT_TRUE(syscallName(syscallSlots) == nullptr);
 }
 
 TEST_CASE("message names") {

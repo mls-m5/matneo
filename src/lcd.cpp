@@ -97,17 +97,17 @@ void St7565::writeCommand(uint8_t value) {
 
 void St7565::advanceColumn() {
     // The column address stops at $83.
-    if (_column < kColumns - 1) ++_column;
+    if (_column < columns - 1) ++_column;
 }
 
 void St7565::writeData(uint8_t value) {
-    if (_page < kPages && _column < kColumns) _ram[_page][_column] = value;
+    if (_page < pages && _column < columns) _ram[_page][_column] = value;
     advanceColumn();
 }
 
 uint8_t St7565::readData() {
     const uint8_t result = _busHolder;
-    _busHolder = (_page < kPages && _column < kColumns) ? _ram[_page][_column] : 0;
+    _busHolder = (_page < pages && _column < columns) ? _ram[_page][_column] : 0;
     if (!_readModifyWrite) advanceColumn();
     return result;
 }
@@ -117,12 +117,12 @@ uint8_t St7565::readStatus() const {
 }
 
 bool St7565::pixel(int segment, int row) const {
-    if (segment < 0 || segment >= kColumns || row < 0 || row >= kRows) return false;
+    if (segment < 0 || segment >= columns || row < 0 || row >= rows) return false;
     if (!_displayOn) return false;
     if (_allPointsOn) return true;
-    const int column = _adcReverse ? kColumns - 1 - segment : segment;
+    const int column = _adcReverse ? columns - 1 - segment : segment;
     bool on;
-    if (row == kRows - 1) {
+    if (row == rows - 1) {
         on = _ram[8][column] & 1; // COMS: page 8, D0, not scrolled
     } else {
         const int com = _comReverse ? 63 - row : row;
@@ -137,22 +137,22 @@ void Lcd::reset() {
 }
 
 bool Lcd::pixel(int x, int y) const {
-    if (x < 0 || x >= kWidth) return false;
-    return x < St7565::kColumns ? _chips[Left].pixel(x, y) : _chips[Right].pixel(x - St7565::kColumns, y);
+    if (x < 0 || x >= width) return false;
+    return x < St7565::columns ? _chips[Left].pixel(x, y) : _chips[Right].pixel(x - St7565::columns, y);
 }
 
 uint8_t Lcd::darkGray(int volume) {
-    return static_cast<uint8_t>(std::clamp(0x20 - (volume - kOsVolume) * 4, 0x00, 0xc8));
+    return static_cast<uint8_t>(std::clamp(0x20 - (volume - osVolume) * 4, 0x00, 0xc8));
 }
 
 uint8_t Lcd::lightGray(int volume) {
-    return static_cast<uint8_t>(std::clamp(0xc8 - std::max(0, volume - kOsVolume) * 3, 0x20, 0xc8));
+    return static_cast<uint8_t>(std::clamp(0xc8 - std::max(0, volume - osVolume) * 3, 0x20, 0xc8));
 }
 
-std::array<uint8_t, Lcd::kWidth * Lcd::kHeight> Lcd::pixels() const {
-    std::array<uint8_t, kWidth * kHeight> out{};
-    for (int y = 0; y < kHeight; ++y) {
-        for (int x = 0; x < kWidth; ++x) out[y * kWidth + x] = pixel(x, y) ? 1 : 0;
+std::array<uint8_t, Lcd::width * Lcd::height> Lcd::pixels() const {
+    std::array<uint8_t, width * height> out{};
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) out[y * width + x] = pixel(x, y) ? 1 : 0;
     }
     return out;
 }

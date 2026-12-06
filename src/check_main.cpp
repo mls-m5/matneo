@@ -542,8 +542,8 @@ int main(int argc, char **argv) {
     std::printf("\n");
     if (!screenPath.empty()) {
         const auto pixels = session.lcd().pixels();
-        writeGrayPng(screenPath, Lcd::kWidth * 3, Lcd::kHeight * 3,
-                     lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3, Lcd::darkGray(session.lcd().volume()),
+        writeGrayPng(screenPath, Lcd::width * 3, Lcd::height * 3,
+                     lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(session.lcd().volume()),
                                     Lcd::lightGray(session.lcd().volume())));
         std::printf("screen written to %s\n", screenPath.c_str());
     }
@@ -571,8 +571,8 @@ int main(int argc, char **argv) {
     }
     if (!expectPath.empty()) {
         const auto pixels = session.lcd().pixels();
-        const auto actual = encodeGrayPng(Lcd::kWidth * 3, Lcd::kHeight * 3,
-                                          lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3, Lcd::darkGray(session.lcd().volume()),
+        const auto actual = encodeGrayPng(Lcd::width * 3, Lcd::height * 3,
+                                          lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(session.lcd().volume()),
                                     Lcd::lightGray(session.lcd().volume())));
         const auto expected = firmware::readFile(expectPath);
         if (std::string(expected.begin(), expected.end()) != actual) {
@@ -586,8 +586,8 @@ int main(int argc, char **argv) {
                     static_cast<unsigned long long>(irLink->lost()));
         if (!peerScreenPath.empty()) {
             const auto pixels = peer->lcd().pixels();
-            writeGrayPng(peerScreenPath, Lcd::kWidth * 3, Lcd::kHeight * 3,
-                         lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3, Lcd::darkGray(peer->lcd().volume()),
+            writeGrayPng(peerScreenPath, Lcd::width * 3, Lcd::height * 3,
+                         lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(peer->lcd().volume()),
                                     Lcd::lightGray(peer->lcd().volume())));
             std::printf("peer screen written to %s\n", peerScreenPath.c_str());
         }
@@ -605,8 +605,8 @@ int main(int argc, char **argv) {
         bool same = false;
         if (peer) {
             const auto pixels = peer->lcd().pixels();
-            const auto actual = encodeGrayPng(Lcd::kWidth * 3, Lcd::kHeight * 3,
-                                              lcdToGray(pixels.data(), Lcd::kWidth, Lcd::kHeight, 3, Lcd::darkGray(peer->lcd().volume()),
+            const auto actual = encodeGrayPng(Lcd::width * 3, Lcd::height * 3,
+                                              lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(peer->lcd().volume()),
                                     Lcd::lightGray(peer->lcd().volume())));
             const auto expected = firmware::readFile(peerExpectPath);
             same = std::string(expected.begin(), expected.end()) == actual;

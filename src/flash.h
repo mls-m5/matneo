@@ -15,9 +15,9 @@ namespace matneo {
 
 class Flash {
 public:
-    static constexpr uint32_t kSize = 4 * 1024 * 1024;
-    static constexpr uint16_t kManufacturerId = 0x0020; // ST
-    static constexpr uint16_t kDeviceId = 0x2257;       // M29W320EB (bottom boot)
+    static constexpr uint32_t size = 4 * 1024 * 1024;
+    static constexpr uint16_t manufacturerId = 0x0020; // ST
+    static constexpr uint16_t deviceId = 0x2257;       // M29W320EB (bottom boot)
 
     enum class Mode {
         ReadArray,
@@ -39,7 +39,7 @@ public:
     // Back to read-array mode (the chip's RP/RESET pin). Contents are kept.
     void reset();
 
-    // CPU accesses. `offset` is relative to the start of the chip and wraps at kSize.
+    // CPU accesses. `offset` is relative to the start of the chip and wraps at size.
     // read16 and write16 need an even offset; read8/write8 pick the byte lane
     // (even = D15..8, odd = D7..0). A 68000 byte write drives the byte on both
     // halves of the bus, so commands written with write8 work at any offset.

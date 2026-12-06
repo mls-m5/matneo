@@ -16,9 +16,9 @@ namespace matneo {
 // chip is never busy.
 class St7565 {
 public:
-    static constexpr int kColumns = 132;
-    static constexpr int kPages = 9;
-    static constexpr int kRows = 65; // 64 main rows + COMS
+    static constexpr int columns = 132;
+    static constexpr int pages = 9;
+    static constexpr int rows = 65; // 64 main rows + COMS
 
     St7565();
 
@@ -69,7 +69,7 @@ private:
     void commandReset(); // the E2 command: items 11..19 of the reset list
     void advanceColumn();
 
-    std::array<std::array<uint8_t, kColumns>, kPages> _ram{};
+    std::array<std::array<uint8_t, columns>, pages> _ram{};
     int _page = 0;
     int _column = 0;
     int _savedColumn = 0;
@@ -95,8 +95,8 @@ private:
 // (segment n of either controller is x = n within its half).
 class Lcd {
 public:
-    static constexpr int kWidth = 2 * St7565::kColumns; // 264
-    static constexpr int kHeight = St7565::kRows;       // 65
+    static constexpr int width = 2 * St7565::columns; // 264
+    static constexpr int height = St7565::rows;       // 65
 
     enum Controller : int {
         Left = 0,  // $01008000
@@ -110,15 +110,15 @@ public:
     uint8_t readData(Controller controller) { return _chips[controller].readData(); }
     uint8_t readStatus(Controller controller) const { return _chips[controller].readStatus(); }
 
-    // Pixels row by row, kWidth x kHeight, 1 = dark.
-    std::array<uint8_t, kWidth * kHeight> pixels() const;
+    // Pixels row by row, width x height, 1 = dark.
+    std::array<uint8_t, width * height> pixels() const;
 
     // Contrast: the left controller's electronic volume drives the panel (the
     // right one uses its supply). The OS sets 43; there a dark pixel is grey
     // $20 and a light one $C8 (the colours of the screenshots). Higher values
     // darken the dark pixels and, above 43, grey the light ones too; lower
     // values fade the dark pixels until they vanish.
-    static constexpr int kOsVolume = 43;
+    static constexpr int osVolume = 43;
     int volume() const { return _chips[Left].volume(); }
     static uint8_t darkGray(int volume);
     static uint8_t lightGray(int volume);

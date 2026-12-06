@@ -205,7 +205,6 @@ private:
     uint32_t readOperand(const Operand &operand, int size);
     void writeOperand(const Operand &operand, int size, uint32_t value);
     uint32_t indexedAddress(uint32_t base);
-    static int eaCycles(int mode, int reg, int size);
 
     void setSr(uint16_t value);
     void setCcr(uint8_t value) { _sr = static_cast<uint16_t>((_sr & 0xff00u) | (value & 0x1fu)); }
