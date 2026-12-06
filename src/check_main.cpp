@@ -72,6 +72,12 @@ namespace {
 // betawise's FileInfo_t (data address, length, ..., name at 0x34, id at 0x44,
 // tag at 0x46), the applet headers' addresses at $0E0A. Prints every folder
 // with its files and the start of their text.
+// The LCD as grey levels at 3x for PNGs, shaded by its contrast.
+std::vector<uint8_t> screenGray(const Lcd &lcd) {
+    const auto pixels = lcd.pixels();
+    return lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(lcd.volume()), Lcd::lightGray(lcd.volume()));
+}
+
 std::string formatFileTable(Machine &machine) {
     const auto read32 = [&](uint32_t address) {
         return static_cast<uint32_t>(machine.peek8(address) << 24 | machine.peek8(address + 1) << 16 |
@@ -541,10 +547,8 @@ int main(int argc, char **argv) {
     }
     std::printf("\n");
     if (!screenPath.empty()) {
-        const auto pixels = session.lcd().pixels();
         writeGrayPng(screenPath, Lcd::width * 3, Lcd::height * 3,
-                     lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(session.lcd().volume()),
-                                    Lcd::lightGray(session.lcd().volume())));
+                     screenGray(session.lcd()));
         std::printf("screen written to %s\n", screenPath.c_str());
     }
     if (traceLength) std::printf("last instructions (registers before each):\n%s", tracer.formatTrace().c_str());
@@ -570,10 +574,8 @@ int main(int argc, char **argv) {
         std::printf(file ? "RAM written to %s\n" : "could not write %s\n", ramPath.c_str());
     }
     if (!expectPath.empty()) {
-        const auto pixels = session.lcd().pixels();
         const auto actual = encodeGrayPng(Lcd::width * 3, Lcd::height * 3,
-                                          lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(session.lcd().volume()),
-                                    Lcd::lightGray(session.lcd().volume())));
+                                          screenGray(session.lcd()));
         const auto expected = firmware::readFile(expectPath);
         if (std::string(expected.begin(), expected.end()) != actual) {
             std::printf("screen differs from %s\n", expectPath.c_str());
@@ -585,10 +587,8 @@ int main(int argc, char **argv) {
         std::printf("ir link: %llu bytes delivered, %llu lost\n", static_cast<unsigned long long>(irLink->delivered()),
                     static_cast<unsigned long long>(irLink->lost()));
         if (!peerScreenPath.empty()) {
-            const auto pixels = peer->lcd().pixels();
             writeGrayPng(peerScreenPath, Lcd::width * 3, Lcd::height * 3,
-                         lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(peer->lcd().volume()),
-                                    Lcd::lightGray(peer->lcd().volume())));
+                         screenGray(peer->lcd()));
             std::printf("peer screen written to %s\n", peerScreenPath.c_str());
         }
     }
@@ -604,10 +604,8 @@ int main(int argc, char **argv) {
     if (!peerExpectPath.empty()) {
         bool same = false;
         if (peer) {
-            const auto pixels = peer->lcd().pixels();
             const auto actual = encodeGrayPng(Lcd::width * 3, Lcd::height * 3,
-                                              lcdToGray(pixels.data(), Lcd::width, Lcd::height, 3, Lcd::darkGray(peer->lcd().volume()),
-                                    Lcd::lightGray(peer->lcd().volume())));
+                                              screenGray(peer->lcd()));
             const auto expected = firmware::readFile(peerExpectPath);
             same = std::string(expected.begin(), expected.end()) == actual;
         }

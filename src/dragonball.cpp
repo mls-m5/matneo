@@ -548,8 +548,7 @@ void DragonBall::tickTimer(int index, int cycles) {
     int64_t ticks = 0;
     if (source == 1) ticks = cycles;
     else if (source == 2) ticks = cycles; // divided by 16 below
-    else if (source >= 4) ticks = 0;      // CLK32 ticks come from tick()
-    else return;
+    else return;                          // stopped, or CLK32 ticks (counted in tick())
     int64_t divider = int64_t{get16(base + 2)} + 1;
     if (source == 2) divider *= 16;
     _timerPrescale[index] += ticks;
@@ -606,11 +605,22 @@ void DragonBall::tickRtc() {
 }
 
 void DragonBall::tick(int cycles) {
-    tickUart(0, cycles);
-    tickUart(1, cycles);
-    const uint16_t status = static_cast<uint16_t>(get16(TSTAT1) ^ (get16(TSTAT2) << 1));
-    tickTimer(0, cycles);
-    tickTimer(1, cycles);
+    // Called after every instruction: the common idle cases are checked here.
+    for (int uart = 0; uart < 2; ++uart) {
+        const auto &tx = _uartTransmit[uart];
+        if (!tx.shifting && tx.fifo.empty() && _uartReceive[uart].empty()) _uartIdleCycles[uart] += cycles;
+        else tickUart(uart, cycles);
+    }
+    bool timerChanged = false;
+    for (int index = 0; index < 2; ++index) {
+        const uint16_t base = static_cast<uint16_t>(index ? TCTL2 : TCTL1);
+        const uint16_t control = get16(base);
+        const int source = (control >> 1) & 7;
+        if (!(control & 1) || (source != 1 && source != 2)) continue; // stopped or counting CLK32 below
+        const uint16_t status = get16(base + 0xa);
+        tickTimer(index, cycles);
+        timerChanged |= get16(base + 0xa) != status;
+    }
     const int64_t period = _systemClock / clock32;
     _clock32Accumulator += cycles;
     bool changed = false;
@@ -641,7 +651,7 @@ void DragonBall::tick(int cycles) {
         tickRtc();
         changed = true;
     }
-    if (changed || status != static_cast<uint16_t>(get16(TSTAT1) ^ (get16(TSTAT2) << 1))) updateInterrupts();
+    if (changed || timerChanged) updateInterrupts();
 }
 
 void DragonBall::receiveUart(int uart, uint8_t value) {
@@ -715,6 +725,11 @@ bool DragonBall::uartOldData(int uart) const {
 
 void DragonBall::tickUart(int uart, int cycles) {
     auto &tx = _uartTransmit[uart];
+    if (!tx.shifting && tx.fifo.empty() && _uartReceive[uart].empty()) {
+        // Nothing to send and no data waiting (so OLD DATA cannot change).
+        _uartIdleCycles[uart] += cycles;
+        return;
+    }
     const bool wasOld = uartOldData(uart);
     _uartIdleCycles[uart] += cycles;
     bool changed = wasOld != uartOldData(uart);

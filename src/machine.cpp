@@ -113,8 +113,16 @@ Device Machine::decode(uint32_t address, uint32_t &offset) const {
         return Device::Flash;
     }
     if (_mapGeneration != _dragonBall.chipSelectGeneration()) updateMap();
-    for (const auto &window : _windows) {
+    // Accesses come in runs (code from flash, data in RAM): try the last hit first.
+    const Window &last = _windows[_lastWindow];
+    if (last.device != Device::None && address - last.base < last.size) {
+        offset = address - last.base;
+        return last.device;
+    }
+    for (size_t index = 0; index < _windows.size(); ++index) {
+        const Window &window = _windows[index];
         if (window.device != Device::None && address - window.base < window.size) {
+            _lastWindow = index;
             offset = address - window.base;
             return window.device;
         }
@@ -321,6 +329,7 @@ void Machine::setKey(int row, int column, bool down) {
     const uint8_t bit = static_cast<uint8_t>(1u << column);
     if (down) _keys[static_cast<size_t>(row)] |= bit;
     else _keys[static_cast<size_t>(row)] &= static_cast<uint8_t>(~bit);
+    _anyKeyDown = std::any_of(_keys.begin(), _keys.end(), [](uint8_t columns) { return columns != 0; });
     _dragonBall.inputsChanged();
 }
 
@@ -332,6 +341,7 @@ bool Machine::keyDown(int row, int column) const {
 // Port D reads the columns (active low) of every row that is driven low:
 // rows 0-7 on PC7-PC0, row 9 on PB5, rows 10-15 on PK7-PK2 (docs/hardware.md).
 uint8_t Machine::keyboardColumns() const {
+    if (!_anyKeyDown) return 0xff; // the common case, read on every keyboard interrupt check
     const auto driven = [this](int port, int bit) {
         const uint8_t direction = _dragonBall.portDirection(port);
         const uint8_t data = _dragonBall.portData(port);

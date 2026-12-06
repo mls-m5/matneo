@@ -149,11 +149,13 @@ private:
     std::vector<uint8_t> _flash = std::vector<uint8_t>(0x400000, 0xff);
     std::array<IDevice *, 7> _devices{};
     std::array<uint8_t, machine::keyRows> _keys{}; // bit per column, 1 = down
+    bool _anyKeyDown = false;
     // Port B bit 1 and port F bit 6 low: running on batteries, no external
     // power (OS 3.14 power source detection at $4257BC, docs/hardware.md).
     std::array<uint8_t, dragonball::portCount> _portInputs{0xff, 0xfd, 0x00, 0xff, 0xff, 0xbf, 0xff, 0xff, 0xff, 0xff};
     mutable std::array<Window, 5> _windows{};
     mutable uint32_t _mapGeneration = ~0u;
+    mutable size_t _lastWindow = 0;
     uint64_t _cycles = 0;
     int _unmappedLogged = 0;
     bool _poweredOff = false;
