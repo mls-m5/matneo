@@ -39,7 +39,7 @@ browser, kept in IndexedDB): [docs/web.md](docs/web.md).
 
 ## Documentation
 
-All documentation is in [docs/](docs/): the hardware
+Start with the [guide](docs/guide.md). All documentation is in [docs/](docs/): the hardware
 ([hardware.md](docs/hardware.md)), file formats
 ([file-formats.md](docs/file-formats.md)), the CPU core ([cpu.md](docs/cpu.md)),
 writing applets ([applet-sdk.md](docs/applet-sdk.md), [editor.md](docs/editor.md)),

@@ -10,9 +10,10 @@
 //   matneo-usb keyboard             switch the Neo back to keyboard mode
 //
 // --applet ID (hex) selects another applet's files (for example matneo
-// Edit's) for files/get/get-all/put; --raw transfers the bytes unconverted.
+// Edit's, FF71) for files/get/get-all/put.
 
 #include "neo_protocol.h"
+#include "usb_transfer.h"
 #include "usbfs_transport.h"
 
 #include <cstdio>
@@ -30,7 +31,7 @@ namespace {
 
 int usage() {
     std::fprintf(stderr, "usage: matneo-usb info | files | get N [OUT] | get-all DIR | put N IN --yes | keyboard\n"
-                         "       [--applet ID] [--raw]\n");
+                         "       [--applet ID]\n");
     return 2;
 }
 
@@ -57,12 +58,10 @@ std::string appletName(const std::vector<uint8_t> &header) {
 int main(int argc, char **argv) {
     std::vector<std::string> args;
     uint16_t applet = neo::appletAlphaWord;
-    bool raw = false;
     bool confirmed = false;
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
         if (arg == "--applet" && i + 1 < argc) applet = static_cast<uint16_t>(std::strtoul(argv[++i], nullptr, 16));
-        else if (arg == "--raw") raw = true;
         else if (arg == "--yes") confirmed = true;
         else args.push_back(arg);
     }
@@ -82,26 +81,27 @@ int main(int argc, char **argv) {
             }
         }
         else if (command == "files") {
-            const auto files = session(protocol, applet, [&] { return protocol.listFiles(applet); });
-            for (const auto &file : files) {
-                std::printf("%d  %-16s %6u bytes  key File %d\n", file.index, file.name.c_str(), file.allocatedSize,
-                            file.space);
+            // One dialogue per query, as NEO Manager does.
+            for (int index = 1; index < 256; ++index) {
+                const auto file =
+                    session(protocol, neo::appletSystem, [&] { return protocol.fileAttributes(applet, index); });
+                if (!file) break;
+                std::printf("%d  %-16s %6u bytes  key File %d\n", file->index, file->name.c_str(), file->allocatedSize,
+                            file->space);
             }
         }
         else if ((command == "get" && args.size() >= 2) || (command == "get-all" && args.size() == 2)) {
-            const auto files = session(protocol, applet, [&] { return protocol.listFiles(applet); });
-            for (const auto &file : files) {
+            // One protocol dialogue per request (reset, System applet), as the Neo expects.
+            for (const auto &file : usb::readTextFiles(protocol, applet)) {
                 if (command == "get" && file.index != std::atoi(args[1].c_str())) continue;
-                const auto data = session(protocol, applet, [&] { return protocol.readFile(applet, file, raw); });
-                const std::string text = raw ? std::string(data.begin(), data.end()) : neo::neoTextToUtf8(data);
-                std::string out = command == "get" ? (args.size() > 2 ? args[2] : "-")
-                                                   : (std::filesystem::path{args[1]} / (file.name + ".txt")).string();
+                const std::string out = command == "get" ? (args.size() > 2 ? args[2] : "-")
+                                                         : (std::filesystem::path{args[1]} / usb::exportFileName(file)).string();
                 if (out == "-") {
-                    std::fwrite(text.data(), 1, text.size(), stdout);
+                    std::fwrite(file.text.data(), 1, file.text.size(), stdout);
                 }
                 else {
-                    std::ofstream{out, std::ios::binary} << text;
-                    std::fprintf(stderr, "%s: %zu bytes\n", out.c_str(), text.size());
+                    std::ofstream{out, std::ios::binary} << file.text;
+                    std::fprintf(stderr, "%s: %zu bytes\n", out.c_str(), file.text.size());
                 }
             }
         }
@@ -113,12 +113,8 @@ int main(int argc, char **argv) {
             }
             std::ifstream file{args[2], std::ios::binary};
             const std::string text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
-            const auto data = raw ? std::vector<uint8_t>(text.begin(), text.end()) : neo::utf8ToNeoText(text);
-            session(protocol, applet, [&] {
-                protocol.writeFile(applet, std::atoi(args[1].c_str()), data, raw);
-                return 0;
-            });
-            std::fprintf(stderr, "file %s written (%zu bytes)\n", args[1].c_str(), data.size());
+            usb::writeTextFile(protocol, applet, std::atoi(args[1].c_str()), text);
+            std::fprintf(stderr, "file %s written\n", args[1].c_str());
         }
         else if (command == "keyboard") {
             protocol.hello();

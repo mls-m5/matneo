@@ -25,6 +25,12 @@
 // --press    T:KEY presses KEY (a name from keymap.cpp, e.g. Y, Enter, Space) at
 //            T seconds for 0.1 s; may be repeated. --type T:TEXT types letters,
 //            digits and spaces from T on, 0.25 s per key.
+// --usb-cable T  plug the USB cable into a PC at T seconds (docs/usb.md)
+// --usb-log N    print up to N register accesses of the USB controller
+// --usb-enumerate T  plug in and enumerate at T s; --usb-direct switches to direct mode
+//            and reads the AlphaWord (and matneo Edit) files; --usb-export DIR writes them
+//            as UTF-8 .txt; --usb-import N=FILE writes FILE into AlphaWord file N first;
+//            --usb-keyboard S polls the HID endpoint for S s (Send); --usb-expect-file TEXT
 // --ir-peer  run a second Neo (B) in lockstep, its IR port facing A's (docs/infrared.md);
 //            --peer-press / --peer-type script B's keys, --peer-screen FILE.png writes its LCD
 // --ir-log   print every IR byte (A>B / B>A, "lost" when the other side could not receive)
@@ -37,11 +43,16 @@
 #include "ir_link.h"
 #include "keymap.h"
 #include "png_writer.h"
+#include "usb_host.h"
+#include "usb_neo_transport.h"
+#include "usb_transfer.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -120,6 +131,18 @@ int main(int argc, char **argv) {
         bool down;
         int target; // 0 = A, 1 = the IR peer B
     };
+    double usbCableAt = -1; // --usb-cable T: plug the USB cable in at T seconds
+    int usbLogLimit = 0;    // --usb-log N: print up to N USB register accesses
+    double usbActionAt = -1; // --usb-enumerate T: plug in and enumerate at T seconds
+    bool usbVerbose = false; // --usb-verbose: print the host's transactions
+    bool usbDirect = false;  // --usb-direct: switch to direct mode and read the AlphaWord files
+    double usbKeyboardFor = 0; // --usb-keyboard S: stay in keyboard mode and decode HID reports for S seconds
+    std::string usbTyped;      // text decoded from the HID reports
+    std::string usbExportDir;  // --usb-export DIR: write the files read in direct mode as .txt
+    bool usbUnplug = false;    // --usb-unplug: pull the cable after the USB action
+    std::vector<std::pair<int, std::string>> usbImports; // --usb-import N=FILE
+    std::string usbExpectFile; // --usb-expect-file TEXT: a file read over USB must contain TEXT
+    bool usbExpectFound = false;
     bool irPeer = false;
     bool irLog = false;
     std::string peerScreenPath;
@@ -200,6 +223,28 @@ int main(int argc, char **argv) {
             }
             batteryEvents.emplace_back(std::atof(value.substr(0, colon).c_str()), std::atoi(value.substr(colon + 1).c_str()));
         }
+        else if (arg == "--usb-cable" && hasValue) usbCableAt = std::atof(argv[++i]);
+        else if (arg == "--usb-log" && hasValue) usbLogLimit = std::atoi(argv[++i]);
+        else if (arg == "--usb-enumerate" && hasValue) usbActionAt = std::atof(argv[++i]);
+        else if (arg == "--usb-verbose") usbVerbose = true;
+        else if (arg == "--usb-direct") usbDirect = true;
+        else if (arg == "--usb-keyboard" && hasValue) usbKeyboardFor = std::atof(argv[++i]);
+        else if (arg == "--usb-unplug") usbUnplug = true;
+        else if (arg == "--usb-export" && hasValue) {
+            usbExportDir = argv[++i];
+            usbDirect = true;
+        }
+        else if (arg == "--usb-import" && hasValue) {
+            const std::string value = argv[++i];
+            const auto equals = value.find('=');
+            if (equals == std::string::npos) {
+                std::fprintf(stderr, "matneo-check: --usb-import needs N=FILE\n");
+                return 2;
+            }
+            usbImports.emplace_back(std::atoi(value.substr(0, equals).c_str()), value.substr(equals + 1));
+            usbDirect = true;
+        }
+        else if (arg == "--usb-expect-file" && hasValue) usbExpectFile = argv[++i];
         else if (arg == "--ir-peer") irPeer = true;
         else if (arg == "--ir-log") irLog = true;
         else if (arg == "--peer-screen" && hasValue) peerScreenPath = argv[++i];
@@ -295,6 +340,12 @@ int main(int argc, char **argv) {
     }
     session.reset();
 
+    int usbLogged = 0;
+    if (usbLogLimit > 0) {
+        session.usbChip().onAccess = [&](const std::string &line) {
+            if (usbLogged++ < usbLogLimit) std::printf("%s pc %06X\n", line.c_str(), machine.cpu().pc());
+        };
+    }
     DebugTracer tracer{machine};
     if (!breakpoints.empty() && traceLength == 0) traceLength = 16;
     tracer.setTraceLength(traceLength);
@@ -312,20 +363,19 @@ int main(int argc, char **argv) {
 
     double now = 0; // emulated seconds (the system clock changes during boot)
     double peerNow = 0;
-    std::map<uint32_t, uint64_t> pcBlocks; // 256-byte blocks
-    while (now < seconds) {
-        const uint32_t pc = machine.cpu().pc();
-        if (tracer.isBreakpoint(pc) && machine.cpu().runState() == CpuRunState::Running) {
-            std::printf("break at $%06X\n", pc);
-            stoppedAtBreak = true;
-            break;
-        }
-        ++pcBlocks[pc & ~0xffu];
+    // One instruction of A (and B up to the same time), with the scripted events.
+    // False when the CPU halted.
+    const auto stepAll = [&]() -> bool {
         for (auto &event : portEvents) {
             if (event.time >= 0 && now >= event.time) {
                 machine.setPortInput(event.port, event.value);
                 event.time = -1;
             }
+        }
+        if (usbCableAt >= 0 && now >= usbCableAt) {
+            session.setUsbCable(true);
+            std::printf("usb cable plugged in at %.3f s\n", now);
+            usbCableAt = -1;
         }
         for (auto &event : keyEvents) {
             if (event.target == 0 && event.time >= 0 && now >= event.time) {
@@ -363,8 +413,107 @@ int main(int argc, char **argv) {
         machine.takeBreak(); // the tracer's request; this loop stops in front of breakpoints itself
         if (machine.cpu().runState() == CpuRunState::Halted) {
             std::printf("CPU halted (double fault) at pc $%06X\n", machine.cpu().pc());
+            return false;
+        }
+        return true;
+    };
+    // The PC side of the USB cable (docs/usb.md): advances the emulation itself.
+    UsbHost usbHost{session.usbChip(), [&](double seconds) {
+                        session.updateUsbInterrupt();
+                        const double end = now + seconds;
+                        while (now < end && stepAll()) {
+                        }
+                        session.updateUsbInterrupt();
+                    }};
+    usbHost.onLog = [&](const std::string &line) {
+        if (usbVerbose) std::printf("usb host: %s\n", line.c_str());
+    };
+    const auto runUsbAction = [&]() {
+        session.setUsbCable(true);
+        if (!usbHost.waitForFreshConnect(5)) {
+            std::printf("usb: the Neo did not connect\n");
+            return;
+        }
+        std::printf("usb: connected at %.3f s\n", now);
+        const auto info = usbHost.enumerate();
+        if (!info) {
+            std::printf("usb: enumeration failed at %.3f s\n", now);
+            return;
+        }
+        std::printf("usb: device %04X:%04X class %02X interface class %02X ep0 %u\n", info->vendor, info->product,
+                    info->deviceClass, info->interfaceClass, info->maxPacket0);
+        for (const auto &ep : info->endpoints) {
+            std::printf("usb:   endpoint %02X attributes %02X max packet %u\n", ep.address, ep.attributes, ep.maxPacket);
+        }
+        if (usbKeyboardFor > 0) {
+            // Poll the interrupt IN endpoint like a PC's HID driver and turn the
+            // boot-protocol keyboard reports into text (US layout).
+            const double end = now + usbKeyboardFor;
+            usb::HidTextCapture capture;
+            while (now < end) {
+                const auto report = usbHost.inPacket(2, 0.01);
+                if (report) capture.feed(*report);
+            }
+            usbTyped = capture.text();
+            std::printf("usb: keyboard reports typed \"%s\"\n", usbTyped.c_str());
+            if (!usbExpectFile.empty() && usbTyped.find(usbExpectFile) != std::string::npos) usbExpectFound = true;
+            return;
+        }
+        if (!usbDirect) return;
+        const auto direct = usb::switchToDirectMode(usbHost);
+        if (!direct) {
+            std::printf("usb: switching to direct mode failed at %.3f s\n", now);
+            return;
+        }
+        std::printf("usb: direct mode %04X:%04X at %.3f s\n", direct->vendor, direct->product, now);
+        try {
+            UsbNeoTransport transport{usbHost, *direct};
+            NeoProtocol neo{transport};
+            std::printf("usb: protocol version %04X\n", neo.hello());
+            for (const auto &[index, path] : usbImports) {
+                const auto bytes = firmware::readFile(path);
+                usb::writeTextFile(neo, neo::appletAlphaWord, index, std::string(bytes.begin(), bytes.end()));
+                std::printf("usb: imported %s into AlphaWord file %d\n", path.c_str(), index);
+            }
+            std::vector<usb::TextFile> files = usb::readTextFiles(neo, neo::appletAlphaWord);
+            const auto edit = usb::readTextFiles(neo, usb::appletMatneoEdit);
+            files.insert(files.end(), edit.begin(), edit.end());
+            if (!usbExportDir.empty()) std::filesystem::create_directories(usbExportDir);
+            for (const auto &file : files) {
+                std::printf("usb: applet %04X file %d \"%s\" (%zu bytes): %s\n", file.applet, file.index,
+                            file.name.c_str(), file.text.size(), file.text.c_str());
+                if (!usbExpectFile.empty() && file.text.find(usbExpectFile) != std::string::npos) usbExpectFound = true;
+                if (!usbExportDir.empty()) {
+                    const auto path = std::filesystem::path{usbExportDir} / usb::exportFileName(file);
+                    std::ofstream{path, std::ios::binary} << file.text;
+                    std::printf("usb: exported %s\n", path.string().c_str());
+                }
+            }
+            neo.restart(); // back to keyboard mode, as NEO Manager leaves it
+        } catch (const std::exception &error) {
+            std::printf("usb: protocol error at %.3f s: %s\n", now, error.what());
+        }
+        if (usbUnplug) {
+            usbHost.waitForConnect(3); // the Neo comes back in keyboard mode after the restart
+            session.setUsbCable(false);
+            std::printf("usb: unplugged at %.3f s\n", now);
+        }
+    };
+    std::map<uint32_t, uint64_t> pcBlocks; // 256-byte blocks
+    while (now < seconds) {
+        const uint32_t pc = machine.cpu().pc();
+        if (tracer.isBreakpoint(pc) && machine.cpu().runState() == CpuRunState::Running) {
+            std::printf("break at $%06X\n", pc);
+            stoppedAtBreak = true;
             break;
         }
+        ++pcBlocks[pc & ~0xffu];
+        if (usbActionAt >= 0 && now >= usbActionAt) {
+            usbActionAt = -1;
+            runUsbAction();
+            continue;
+        }
+        if (!stepAll()) break;
     }
 
     if (machine.poweredOff()) std::printf("the Neo is off\n");
@@ -448,6 +597,10 @@ int main(int argc, char **argv) {
         return std::search(ram.begin(), ram.end(), text.begin(), text.end()) != ram.end();
     };
     bool ok = true;
+    if (!usbExpectFile.empty()) {
+        std::printf("usb file %s \"%s\"\n", usbExpectFound ? "contains" : "does not contain", usbExpectFile.c_str());
+        ok = ok && usbExpectFound;
+    }
     if (!peerExpectPath.empty()) {
         bool same = false;
         if (peer) {

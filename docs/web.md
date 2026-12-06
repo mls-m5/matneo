@@ -61,6 +61,13 @@ server works; the page needs no special headers.
 | Ctrl+Shift+S | screenshot, downloaded as PNG |
 | Ctrl+Shift+F | fullscreen |
 | Ctrl+Shift+Q | save (a page cannot quit) |
+| Ctrl+Shift+U | plug the USB cable in or out; the Neo's Send text is downloaded as `matneo-send-*.txt` |
+| Ctrl+Shift+E | export all files over USB as **one** download, `matneo-export-*.txt`, with a header line per file |
+
+- Import (Ctrl+Shift+I, `--import-file`) is **native only**: the page has no way yet to choose
+  the text files. Besides, browsers keep Ctrl+Shift+I for their developer tools.
+- The export blocks the page for about a second: it is one NEO Manager session, run inside a
+  single frame.
 
 ## How the C++ side differs (`__EMSCRIPTEN__`)
 

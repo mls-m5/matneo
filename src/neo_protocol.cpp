@@ -305,12 +305,14 @@ std::vector<FileAttributes> NeoProtocol::listFiles(uint16_t applet) {
 }
 
 std::vector<uint8_t> NeoProtocol::readFile(uint16_t applet, const FileAttributes &file, bool raw) {
-    expect(Block::command(raw ? requestReadRawFile : requestReadFile)
-               .argument(1, 3, file.allocatedSize)
-               .argument(4, 1, static_cast<uint32_t>(file.index))
-               .argument(5, 2, applet),
-           responseReadFile);
-    return readBlocks(file.allocatedSize);
+    const Block response = expect(Block::command(raw ? requestReadRawFile : requestReadFile)
+                                      .argument(1, 3, file.allocatedSize)
+                                      .argument(4, 1, static_cast<uint32_t>(file.index))
+                                      .argument(5, 2, applet),
+                                  responseReadFile);
+    // The response carries the file's actual length (as neotools reads it); the
+    // Neo does not answer block reads past it.
+    return readBlocks(response.argument(1, 4));
 }
 
 void NeoProtocol::writeFile(uint16_t applet, int index, std::span<const uint8_t> data, bool raw) {

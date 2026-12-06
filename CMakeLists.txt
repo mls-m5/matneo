@@ -27,11 +27,15 @@ add_library(matneo_core STATIC
     src/flash.cpp
     src/inflate.cpp
     src/ir_link.cpp
+    src/isp1763.cpp
     src/keymap.cpp
     src/lcd.cpp
     src/machine.cpp
     src/neo_protocol.cpp
     src/png_writer.cpp
+    src/usb_host.cpp
+    src/usb_neo_transport.cpp
+    src/usb_transfer.cpp
     src/syscall_names.cpp
 )
 target_include_directories(matneo_core PUBLIC src)
@@ -56,6 +60,7 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
             lcd
             machine
             neo_protocol
+            usb
         )
         add_executable(${test_name}_test test/${test_name}_test.cpp)
         target_link_libraries(${test_name}_test PRIVATE matneo_core matneo_test_main)
@@ -134,6 +139,26 @@ if(NOT EMSCRIPTEN)
             --peer-expect-ram "hello beam"
             --peer-expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/ir-beam-received.png")
         set_tests_properties(ir_beam PROPERTIES SKIP_RETURN_CODE 77)
+        # USB (docs/usb.md): type into AlphaWord File 1, plug in, enumerate as the
+        # HID keyboard, switch to direct mode and read the files with NeoProtocol.
+        add_test(NAME usb_read_file COMMAND matneo-check --seconds 25 --press 2:Y --press 3:Enter
+            --type "12:usb test" --usb-enumerate 16 --usb-direct --usb-expect-file "usb test")
+        set_tests_properties(usb_read_file PROPERTIES SKIP_RETURN_CODE 77)
+        # Keyboard mode: the Send key makes the Neo type File 1 as HID reports.
+        # (Send at 22 s: plugged in on batteries, the OS reads no short key
+        # press for the first seconds after it notices the cable.)
+        add_test(NAME usb_keyboard_send COMMAND matneo-check --seconds 30 --press 2:Y --press 3:Enter
+            --type "12:usb test" --usb-enumerate 16 --usb-keyboard 10 --press 22:Send --usb-expect-file "usb test")
+        set_tests_properties(usb_keyboard_send PROPERTIES SKIP_RETURN_CODE 77)
+        # Direct mode both ways: import a UTF-8 file into AlphaWord file 2, export
+        # all files as .txt, unplug and open file 2 on the Neo (F2).
+        add_test(NAME usb_import_export COMMAND matneo-check --seconds 34.5 --press 2:Y --press 3:Enter
+            --type "12:usb test" --usb-enumerate 16
+            --usb-import "2=${CMAKE_CURRENT_SOURCE_DIR}/test/data/usb-import.txt"
+            --usb-export "${CMAKE_CURRENT_BINARY_DIR}/usb-export" --usb-unplug --press 30:F2
+            --usb-expect-file "Second line"
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/usb-import-file2.png")
+        set_tests_properties(usb_import_export PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
 
@@ -195,6 +220,11 @@ if(MATNEO_BUILD_GUI AND NOT EMSCRIPTEN)
         # Skipped (exit code 77) without the dumps.
         add_test(NAME desktop_smoke COMMAND matneo --no-state --frames 120)
         set_tests_properties(desktop_smoke PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+        # USB from the frontend: Ctrl+Shift+U (Send capture), I (import), E (export).
+        add_test(NAME desktop_usb COMMAND ${CMAKE_COMMAND} -DMATNEO=$<TARGET_FILE:matneo> -DDUMP=${MATNEO_DUMP_DIR}
+            -DIMPORT=${CMAKE_CURRENT_SOURCE_DIR}/test/data/usb-import.txt -DOUT=${CMAKE_CURRENT_BINARY_DIR}/desktop-usb
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_desktop_usb.cmake)
+        set_tests_properties(desktop_usb PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED")
     endif()
 endif()
 

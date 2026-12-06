@@ -11,7 +11,11 @@
 
 #include "emulator_session.h"
 #include "firmware.h"
+#include "keymap.h"
 #include "png_writer.h"
+#include "usb_host.h"
+#include "usb_neo_transport.h"
+#include "usb_transfer.h"
 #ifndef __EMSCRIPTEN__
 #include "ir_socket.h"
 #endif
@@ -29,6 +33,8 @@
 #include <ctime>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -82,6 +88,15 @@ struct Options {
     std::vector<std::string> applets; // extra applets to install (--applet, and our own by default)
     bool ownApplets = true;
     bool registerApplets = false; // make the OS register newly installed applets (clears files)
+    std::vector<std::pair<int, std::string>> imports; // --import-file N=FILE, sent with Ctrl+Shift+I
+    std::string exportDir = ".";                      // --export-dir: where Ctrl+Shift+E writes
+    // Test script (with --frames): Neo keys and host commands at emulated times.
+    struct Event {
+        double time;
+        std::string key;   // a Neo key name (keymap.cpp), or empty
+        char host = 0;     // a host command letter (R, S, U, E, I), or 0
+    };
+    std::vector<Event> script;
 };
 
 void usage() {
@@ -104,10 +119,20 @@ void usage() {
                   this way by default; --no-own-applets leaves them out.
   --register-applets  with a saved state: make the OS register newly installed
                   applets at once (the applets' files are cleared)
+  --import-file N=FILE  a UTF-8 text file for AlphaWord file N (1-8), sent over
+                  USB with Ctrl+Shift+I; may be repeated
+  --export-dir DIR  where Ctrl+Shift+E puts its matneo-export-* folder (default .)
+  --press T:KEY, --type T:TEXT, --host T:LETTER  (tests, with --frames) press a Neo
+                  key, type letters/digits/spaces (0.25 s each) or run the host
+                  command Ctrl+Shift+LETTER at T emulated seconds
 
 Host keys (never sent to the Neo):
   Ctrl+Shift+R  reset          Ctrl+Shift+S  screenshot (PNG in the current directory)
   Ctrl+Shift+F  fullscreen     Ctrl+Shift+Q  quit
+  Ctrl+Shift+U  plug the USB cable in or out (keyboard mode: the Neo's Send key
+                text is saved as matneo-send-*.txt)
+  Ctrl+Shift+E  export all AlphaWord (and matneo Edit) files over USB as .txt
+  Ctrl+Shift+I  import the --import-file files over USB
 )",
                stderr);
 }
@@ -154,12 +179,46 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             options.ownApplets = false;
         } else if (arg == "--register-applets") {
             options.registerApplets = true;
+        } else if (arg == "--import-file" && hasValue) {
+            const std::string value = argv[++i];
+            const auto equals = value.find('=');
+            const int index = equals == std::string::npos ? 0 : std::atoi(value.substr(0, equals).c_str());
+            if (index < 1 || index > 8) return std::nullopt;
+            options.imports.emplace_back(index, value.substr(equals + 1));
+        } else if (arg == "--export-dir" && hasValue) {
+            options.exportDir = argv[++i];
+        } else if ((arg == "--press" || arg == "--type" || arg == "--host") && hasValue) {
+            const std::string value = argv[++i];
+            const auto colon = value.find(':');
+            if (colon == std::string::npos) return std::nullopt;
+            double time = std::atof(value.substr(0, colon).c_str());
+            const std::string text = value.substr(colon + 1);
+            if (arg == "--press") {
+                options.script.push_back({time, text});
+            } else if (arg == "--host") {
+                options.script.push_back({time, {}, static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])))});
+            } else {
+                for (char c : text) {
+                    options.script.push_back({time, c == ' ' ? std::string{"Space"} : std::string(1, c)});
+                    time += 0.25;
+                }
+            }
         } else {
             return std::nullopt;
         }
     }
     if (options.statePath.empty()) options.statePath = defaultStatePath();
     return options;
+}
+
+// The user closed the window during a USB transfer.
+struct UsbCancelled {};
+
+std::string timestamp() {
+    char text[32];
+    const std::time_t now = std::time(nullptr);
+    std::strftime(text, sizeof text, "%Y%m%d-%H%M%S", std::localtime(&now));
+    return text;
 }
 
 // The firmware files are missing (exit code 77, so ctest skips the smoke test).
@@ -242,6 +301,7 @@ public:
         }
 #endif
         _session.onLog = [](const std::string &text) { std::fprintf(stderr, "%s\n", text.c_str()); };
+        _usbHost = std::make_unique<UsbHost>(_session.usbChip(), [this](double seconds) { usbAdvance(seconds); });
         loadMachine();
         createWindow();
         _lastCounter = SDL_GetPerformanceCounter();
@@ -266,7 +326,9 @@ public:
         const double elapsed = static_cast<double>(now - _lastCounter) / static_cast<double>(SDL_GetPerformanceFrequency());
         _lastCounter = now;
         // Headless frame counting uses a fixed 1/60 s so tests are reproducible.
+        runScript();
         runFor(_options.frames >= 0 ? 1.0 / 60 : std::clamp(elapsed, 0.0, maxFrameSeconds));
+        _scriptTime += 1.0 / 60;
         draw();
         _sinceSave += _options.frames >= 0 ? 1.0 / 60 : elapsed;
         if (_sinceSave >= autosaveSeconds) {
@@ -278,21 +340,196 @@ public:
     }
 
 private:
-    void runFor(double seconds) {
-#ifndef __EMSCRIPTEN__
-        if (_ir) {
-            // Small slices, so bytes from the other matneo arrive spread out at
-            // their baud rate instead of in one burst per frame.
-            constexpr double slice = 0.001;
-            for (double done = 0; done < seconds; done += slice) {
-                const double step = std::min(slice, seconds - done);
-                _ir->poll(_session.machine().dragonBall(), step);
-                _session.run(step);
+    // The --press/--type/--host test script (times in frames of 1/60 s).
+    void runScript() {
+        for (auto &event : _options.script) {
+            if (event.time < 0) continue;
+            if (!event.key.empty()) {
+                const auto position = keymap::positionForName(event.key);
+                if (position && _scriptTime >= event.time) _session.machine().setKey(position->row, position->column, true);
+                if (position && _scriptTime >= event.time + 0.1) {
+                    _session.machine().setKey(position->row, position->column, false);
+                    event.time = -1;
+                }
+            } else if (_scriptTime >= event.time) {
+                event.time = -1;
+                hostCommand(event.host == 'U'   ? SDL_SCANCODE_U
+                            : event.host == 'E' ? SDL_SCANCODE_E
+                            : event.host == 'I' ? SDL_SCANCODE_I
+                            : event.host == 'S' ? SDL_SCANCODE_S
+                            : event.host == 'R' ? SDL_SCANCODE_R
+                                                : SDL_SCANCODE_UNKNOWN);
             }
+        }
+    }
+
+    void runFor(double seconds) {
+        bool sliced = _usbKeyboard;
+#ifndef __EMSCRIPTEN__
+        sliced = sliced || _ir;
+#endif
+        if (!sliced) {
+            _session.run(seconds);
             return;
         }
+        // Small slices: bytes from another matneo arrive spread out at their
+        // baud rate, and the USB host polls the keyboard endpoint once per frame
+        // of the bus (1 ms), as a PC does.
+        constexpr double slice = 0.001;
+        for (double done = 0; done < seconds; done += slice) {
+            const double step = std::min(slice, seconds - done);
+#ifndef __EMSCRIPTEN__
+            if (_ir) _ir->poll(_session.machine().dragonBall(), step);
 #endif
+            if (_usbKeyboard) pollKeyboardReports(step);
+            _session.run(step);
+        }
+    }
+
+    // ---- USB (docs/usb.md, docs/usb-transfer.md) ----
+
+    // Keyboard mode: collect what the Neo types (Send) and save it once the
+    // Neo has been quiet for two seconds.
+    void pollKeyboardReports(double step) {
+        const size_t before = _sendCapture.text().size();
+        _session.usbChip().startOfFrame(); // a host sends one every millisecond
+        if (const auto report = _usbHost->tryIn(2)) _sendCapture.feed(*report);
+        _session.updateUsbInterrupt();
+        if (_sendCapture.text().size() != before) {
+            _sendQuiet = 0;
+        } else {
+            _sendQuiet += step;
+        }
+        if (!_sendCapture.text().empty() && _sendQuiet > 2.0) saveSendText();
+    }
+
+    void saveSendText() {
+        const std::string text = _sendCapture.take();
+        if (text.empty()) return;
+        const std::string name = "matneo-send-" + timestamp() + ".txt";
+        std::ofstream{name, std::ios::binary} << text;
+        std::fprintf(stderr, "matneo: the Neo sent %zu characters, saved as %s\n", text.size(), name.c_str());
+#ifdef __EMSCRIPTEN__
+        EM_ASM({ matneoDownload(UTF8ToString($0), 'text/plain'); }, name.c_str());
+#endif
+    }
+
+    // The host model's clock during a USB transfer: runs the Neo and, about 60
+    // times a second of real time, handles window events and redraws, so the
+    // window stays alive while NeoProtocol waits for answers.
+    void usbAdvance(double seconds) {
+        _session.updateUsbInterrupt();
         _session.run(seconds);
+        _session.updateUsbInterrupt();
+        if (!_usbBusy) return;
+        const uint64_t now = SDL_GetPerformanceCounter();
+        if (static_cast<double>(now - _lastUiCounter) < static_cast<double>(SDL_GetPerformanceFrequency()) / 60) return;
+        _lastUiCounter = now;
+        handleEvents();
+        draw(false);
+        if (!_running) throw UsbCancelled{};
+    }
+
+    void setCable(bool plugged) {
+        _session.setUsbCable(plugged);
+        _usbPlugged = plugged;
+        if (!plugged) _usbKeyboard = false;
+    }
+
+    void toggleCable() {
+        if (_usbPlugged) {
+            saveSendText();
+            setCable(false);
+            std::fprintf(stderr, "matneo: USB cable unplugged\n");
+            return;
+        }
+        _usbBusy = true;
+        try {
+            setCable(true);
+            if (_usbHost->waitForFreshConnect(5) && _usbHost->enumerate()) {
+                _usbKeyboard = true;
+                _sendQuiet = 0;
+                std::fprintf(stderr, "matneo: USB cable plugged in (keyboard mode); the Neo's Send key text is saved "
+                                     "as matneo-send-*.txt\n");
+            } else {
+                std::fprintf(stderr, "matneo: USB: the Neo did not connect (is it in an applet that allows USB?)\n");
+            }
+        } catch (const UsbCancelled &) {
+        }
+        _usbBusy = false;
+    }
+
+    // A whole NEO Manager style session: plug in, direct mode, `work`, restart, unplug.
+    void directModeSession(const char *what, const std::function<void(NeoProtocol &)> &work) {
+        _usbBusy = true;
+        saveSendText();
+        try {
+            setCable(false);
+            usbAdvance(1.0); // the OS polls the cable pins; give it time to see the unplug
+            setCable(true);
+            std::optional<UsbDeviceInfo> direct;
+            if (!_usbHost->waitForFreshConnect(5)) {
+                std::fprintf(stderr, "matneo: USB %s: the Neo did not connect\n", what);
+            } else if (const auto keyboard = _usbHost->enumerate(); !keyboard) {
+                std::fprintf(stderr, "matneo: USB %s: enumeration failed\n", what);
+            } else if (direct = keyboard->product == usb::neoDirectProduct ? keyboard : usb::switchToDirectMode(*_usbHost);
+                       !direct) {
+                std::fprintf(stderr, "matneo: USB %s: the Neo did not switch to direct mode\n", what);
+            }
+            if (direct) {
+                UsbNeoTransport transport{*_usbHost, *direct};
+                NeoProtocol neo{transport};
+                neo.hello();
+                work(neo);
+                neo.restart();
+                _usbHost->waitForConnect(3);
+            }
+        } catch (const UsbCancelled &) {
+            setCable(false);
+            _usbBusy = false;
+            return;
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "matneo: USB %s failed: %s\n", what, e.what());
+        }
+        setCable(false);
+        _usbBusy = false;
+    }
+
+    void exportFiles() {
+        directModeSession("export", [this](NeoProtocol &neo) {
+            auto files = usb::readTextFiles(neo, neo::appletAlphaWord);
+            const auto edit = usb::readTextFiles(neo, usb::appletMatneoEdit);
+            files.insert(files.end(), edit.begin(), edit.end());
+#ifdef __EMSCRIPTEN__
+            // One download with every file, separated by headers.
+            std::string all;
+            for (const auto &file : files) all += "===== " + usb::exportFileName(file) + " =====\n" + file.text + "\n";
+            const std::string name = "matneo-export-" + timestamp() + ".txt";
+            std::ofstream{name, std::ios::binary} << all;
+            EM_ASM({ matneoDownload(UTF8ToString($0), 'text/plain'); }, name.c_str());
+#else
+            const auto dir = std::filesystem::path{_options.exportDir} / ("matneo-export-" + timestamp());
+            std::filesystem::create_directories(dir);
+            for (const auto &file : files) {
+                std::ofstream{dir / usb::exportFileName(file), std::ios::binary} << file.text;
+            }
+            std::fprintf(stderr, "matneo: exported %zu files to %s\n", files.size(), dir.string().c_str());
+#endif
+        });
+    }
+
+    void importFiles() {
+        if (_options.imports.empty()) {
+            std::fprintf(stderr, "matneo: nothing to import; start matneo with --import-file N=FILE\n");
+            return;
+        }
+        directModeSession("import", [this](NeoProtocol &neo) {
+            for (const auto &[index, path] : _options.imports) {
+                const auto bytes = firmware::readFile(path);
+                usb::writeTextFile(neo, neo::appletAlphaWord, index, std::string(bytes.begin(), bytes.end()));
+                std::fprintf(stderr, "matneo: imported %s into AlphaWord file %d\n", path.c_str(), index);
+            }
+        });
     }
 
     void loadMachine() {
@@ -420,11 +657,25 @@ private:
 
     static bool isHostKey(SDL_Scancode code) {
         return code == SDL_SCANCODE_R || code == SDL_SCANCODE_S || code == SDL_SCANCODE_F || code == SDL_SCANCODE_Q ||
-               code == SDL_SCANCODE_P;
+               code == SDL_SCANCODE_P || code == SDL_SCANCODE_U || code == SDL_SCANCODE_E || code == SDL_SCANCODE_I;
     }
 
     void hostCommand(SDL_Scancode code) {
+        const bool usbCommand = code == SDL_SCANCODE_U || code == SDL_SCANCODE_E || code == SDL_SCANCODE_I;
+        if (usbCommand && _usbBusy) {
+            std::fprintf(stderr, "matneo: a USB transfer is running\n");
+            return;
+        }
         switch (code) {
+        case SDL_SCANCODE_U:
+            toggleCable();
+            break;
+        case SDL_SCANCODE_E:
+            exportFiles();
+            break;
+        case SDL_SCANCODE_I:
+            importFiles();
+            break;
         case SDL_SCANCODE_R:
             releaseAllKeys();
             _session.reset();
@@ -459,7 +710,7 @@ private:
         _held.clear();
     }
 
-    void draw() {
+    void draw(bool pace = true) {
         const auto pixels = _session.lcd().pixels();
         // Contrast: the panel colours at the OS's volume, darker or lighter as
         // the LCD's electronic volume says (Lcd::darkGray/lightGray).
@@ -489,7 +740,7 @@ private:
         SDL_RenderClear(_renderer.get());
         SDL_RenderCopy(_renderer.get(), _texture.get(), nullptr, &dest);
         SDL_RenderPresent(_renderer.get());
-        if (!_vsync && _options.frames < 0) SDL_Delay(16); // about 60 frames/s without vsync
+        if (pace && !_vsync && _options.frames < 0) SDL_Delay(16); // about 60 frames/s without vsync
     }
 
     void screenshot() {
@@ -562,6 +813,14 @@ private:
     std::unique_ptr<SDL_Renderer, RendererDeleter> _renderer;
     std::unique_ptr<SDL_Texture, TextureDeleter> _texture;
     std::set<SDL_Scancode> _held;
+    std::unique_ptr<UsbHost> _usbHost;
+    usb::HidTextCapture _sendCapture;
+    double _sendQuiet = 0;      // emulated seconds without new Send text
+    bool _usbPlugged = false;
+    bool _usbKeyboard = false;  // plugged in and enumerated in keyboard mode
+    bool _usbBusy = false;      // a blocking USB job runs (nested event handling)
+    uint64_t _lastUiCounter = 0;
+    double _scriptTime = 0;
     std::vector<uint8_t> _savedRam;
 #ifndef __EMSCRIPTEN__
     std::unique_ptr<IrSocket> _ir;
