@@ -67,6 +67,7 @@ struct Options {
     bool irLog = false;   // print IR bytes to stderr
     std::vector<std::string> applets; // extra applets to install (--applet, and our own by default)
     bool ownApplets = true;
+    bool registerApplets = false; // make the OS register newly installed applets (clears files)
 };
 
 void usage() {
@@ -87,6 +88,8 @@ void usage() {
   --applet FILE   install a SmartApplet (.os3kapp) if it is not in the flash yet;
                   may be repeated. Our own applets (matneo Edit...) are installed
                   this way by default; --no-own-applets leaves them out.
+  --register-applets  with a saved state: make the OS register newly installed
+                  applets at once (the applets' files are cleared)
 
 Host keys (never sent to the Neo):
   Ctrl+Shift+R  reset          Ctrl+Shift+S  screenshot (PNG in the current directory)
@@ -135,6 +138,8 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             options.applets.push_back(argv[++i]);
         } else if (arg == "--no-own-applets") {
             options.ownApplets = false;
+        } else if (arg == "--register-applets") {
+            options.registerApplets = true;
         } else {
             return std::nullopt;
         }
@@ -327,9 +332,19 @@ private:
         }
         if (!changed) return;
         _session.flash().load(0, image.data());
-        if (_stateLoaded) {
-            std::fprintf(stderr, "matneo: the OS registers new applets only on a cold start; run once with --fresh\n"
-                                 "        to see them (that also clears the RAM, including AlphaWord's files)\n");
+        if (!_stateLoaded) return;
+        if (_options.registerApplets) {
+            // OS 3.14 rebuilds its applet tables at boot when RAM $414 holds
+            // $BDDF (checked at $41707A). That also re-creates the applets'
+            // files, so their texts are lost.
+            auto &ram = _session.machine().ram();
+            ram[0x414] = 0xbd;
+            ram[0x415] = 0xdf;
+            std::fprintf(stderr, "matneo: the OS re-registers all applets now (their files are cleared)\n");
+        }
+        else {
+            std::fprintf(stderr, "matneo: new applets appear after a cold start of the OS: run once with\n"
+                                 "        --register-applets (clears the applets' files) or --fresh (clears the RAM)\n");
         }
     }
 
