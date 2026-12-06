@@ -162,6 +162,12 @@ public:
 
     // Advance the timers, RTC and PLL status by `cycles` system clocks.
     void tick(int cycles);
+    // System clocks until the next CLK32 edge (where the RTC and CLK32 timers
+    // count): a stopped CPU can skip that far at once.
+    int cyclesToNextClock32() const {
+        const int64_t period = _systemClock / 32768;
+        return static_cast<int>(period > _clock32Accumulator ? period - _clock32Accumulator : 1);
+    }
 
     // Port input levels changed (a key went up or down).
     void inputsChanged();

@@ -1,5 +1,6 @@
 #include "machine.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace matneo {
@@ -235,7 +236,11 @@ uint32_t Machine::peek32(uint32_t address) const {
 // ---------------------------------------------------------------- running
 
 int Machine::step() {
-    const int cycles = _cpu.step();
+    int cycles = _cpu.step();
+    if (_cpu.runState() == CpuRunState::Stopped) {
+        // Nothing happens until an interrupt: skip to the next CLK32 edge.
+        cycles = std::max(cycles, _dragonBall.cyclesToNextClock32());
+    }
     _dragonBall.tick(cycles);
     _cpu.setInterruptLevel(_dragonBall.interruptLevel());
     _cycles += static_cast<uint64_t>(cycles);
