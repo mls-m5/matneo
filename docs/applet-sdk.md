@@ -63,6 +63,11 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
   `FileWriteBuffer`, ...). Each applet has its own folder in the OS's RAM file
   system; [editor.md](editor.md) shows how matneo Edit uses them like
   AlphaWord and how the OS stores them.
+- Hardware: applets may use the DragonBall registers directly (as
+  `volatile` pointers to `$FFFFFxxx`); [ir-terminal.md](ir-terminal.md)
+  drives UART 2 that way and explains how to poll without losing keys (the
+  OS scans the keyboard in its main loop and sends `MSG_IDLE` only about six
+  times a second).
 - Raw key events: `SetKeyReleaseEvents(1)` makes the OS pass every key press
   and release as `MSG_KEY` (key code and modifier bits) instead of
   translating typing keys to `MSG_CHAR`. Writing `NEO_REPLY_LEAVE` (7) to

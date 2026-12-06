@@ -182,6 +182,7 @@ if(NOT EMSCRIPTEN)
     matneo_add_applet(hello examples/hello/hello.c)
     matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
         applets/editor/keyboard_layout.c)
+    matneo_add_applet(irterm applets/irterm/irterm.c applets/editor/keyboard_layout.c)
     if(MATNEO_APPLET_SDK AND BUILD_TESTING)
         # Boots with hello.os3kapp in the flash, opens it from the applet menu
         # (sixth entry) and types three letters (skipped without the dumps).
@@ -223,5 +224,29 @@ if(NOT EMSCRIPTEN)
         set_tests_properties(applet_editor_reboot PROPERTIES FIXTURES_REQUIRED editor_files)
         set_tests_properties(applet_editor applet_editor_reopen applet_editor_files applet_editor_reboot
             PROPERTIES SKIP_RETURN_CODE 77)
+        # IR Terminal (docs/ir-terminal.md) on two Neos facing each other
+        # (--ir-peer); both open it from the applet menu.
+        set(open_irterm --ir-peer --applet "${CMAKE_CURRENT_BINARY_DIR}/irterm.os3kapp"
+            --press 2:Y --press 3:Enter --press 13:Applets --press 14:Down --press 14.4:Down
+            --press 14.8:Down --press 15.2:Down --press 15.6:Down --press 16.4:Enter
+            --peer-press 2:Y --peer-press 3:Enter --peer-press 13:Applets --peer-press 14:Down --peer-press 14.4:Down
+            --peer-press 14.8:Down --peer-press 15.2:Down --peer-press 15.6:Down --peer-press 16.4:Enter)
+        # A types "hej" and Enter at 9600 baud; B shows the line.
+        add_test(NAME applet_irterm COMMAND matneo-check --seconds 21 ${open_irterm}
+            --type 17.5:hej --press 18.5:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/irterm-send.png"
+            --peer-expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/irterm-receive.png")
+        # Both switch to 115200 baud (Cmd-B four times); A sends the hex line
+        # "c0ffee" (Cmd-X), B shows hex (Cmd-H): C0 FF EE.
+        add_test(NAME applet_irterm_hex COMMAND matneo-check --seconds 22 ${open_irterm}
+            --press 17:Command --press 17.02:B --press 17.3:Command --press 17.32:B
+            --press 17.6:Command --press 17.62:B --press 17.9:Command --press 17.92:B --press 18.2:Command --press 18.22:X
+            --peer-press 17:Command --peer-press 17.02:B --peer-press 17.3:Command --peer-press 17.32:B
+            --peer-press 17.6:Command --peer-press 17.62:B --peer-press 17.9:Command --peer-press 17.92:B
+            --peer-press 18.2:Command --peer-press 18.22:H
+            --type 18.5:c0ffee --press 20.2:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/irterm-hex-send.png"
+            --peer-expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/irterm-hex-receive.png")
+        set_tests_properties(applet_irterm applet_irterm_hex PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
