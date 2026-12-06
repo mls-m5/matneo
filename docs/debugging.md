@@ -20,6 +20,9 @@ Addresses and lengths are hex, with an optional `$`.
 | `--memory ADDR LEN` | hex dump with ASCII at the end (repeatable). Reads are side-effect free (`Machine::peek8`). |
 | `--dump-ram FILE` | the 512 KiB RAM as a raw file at the end |
 
+Two Neos with an IR beam between them (`--ir-peer`, `--peer-press`, `--ir-log`, ...):
+[infrared.md](infrared.md).
+
 The older options (`--seconds`, `--press`, `--type`, `--screen`, `--expect-screen`, `--log`)
 are described at the top of `src/check_main.cpp`.
 
