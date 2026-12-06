@@ -42,5 +42,5 @@ layouts, infrared messages). The stages are described in
 - [x] U1: [docs/usb-transfer.md](docs/usb-transfer.md): keyboard mode vs direct mode.
 - [x] U2: the ISP1763A USB controller and a host model: enumeration, keyboard-mode Send, direct mode and NeoProtocol file reads from the emulated Neo ([docs/usb.md](docs/usb.md)).
 - [x] U2b: USB in the frontends: Ctrl+Shift+U plugs the cable and captures Send as text, Ctrl+Shift+E exports the files, Ctrl+Shift+I imports ([docs/usb.md](docs/usb.md)).
-- [ ] U4: install and remove applets over USB (emulated and real Neo).
+- [x] U4: install and remove applets over USB: works against the emulated Neo (the OS programs our flash model); `matneo-usb install/remove` for a real Neo, untested on hardware.
 - [x] U3: `matneo-usb` for a real Neo (Linux usbfs): list, get, put files ([docs/usb-transfer.md](docs/usb-transfer.md)); not yet tried on hardware.
