@@ -229,24 +229,55 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
   - The LCD must match `test/expected/boot-alphaword.png`, the same picture as the native test.
   - It is skipped (77) without the dumps.
 - `web_page` tests the page itself in headless Chrome (`test/web/page_test.mjs`, with
-  puppeteer-core):
-  - It is only added when `MATNEO_CHROME` is set when CMake configures, and the dumps exist.
-    Run `source /pis/tools/chrome/env.sh` first; it also sets `FONTCONFIG_FILE`, without
-    which headless Chrome crashes on the first text.
-  - It serves `build-web` from a small Node HTTP server on a free local port, in a
-    fresh browser profile, so IndexedDB starts empty.
-  - It uploads the firmware and applets through the page's file input, the same files as
-    `FlashImage::fromBackup`, and waits until `body[data-state="running"]`.
-  - It answers Y and Enter and types `hej`, timed by the Neo's clock (`matneo_status().seconds`)
-    so a slow machine only makes it slower. Keys are held for 150 ms: a press and release
-    inside one frame is not seen by the Neo.
-  - It taps the on-screen A and checks that `Module._matneo_key` got `(4, 1)` and `(4, 0)`.
-  - It saves `.tmp/build-web/page-test.png` (the page) and `.tmp/build-web/page-test-lcd.png`
-    (`#canvas`).
-  - It fails when the LCD is one colour, when `matneo_status().power` is not true, or on a page
-    error, a `console.error` or a failed request.
-  - Run it by hand: `node test/web/page_test.mjs build-web DUMP_DIR OUT_DIR`. With
-    `MATNEO_PAGE_TEST_VERBOSE=1` it shows Chrome's own output.
+  puppeteer-core, about 60 s):
+  - **When it runs:** it is only added when `MATNEO_CHROME` is set when CMake configures,
+    and the dumps exist.
+    - Run `source /pis/tools/chrome/env.sh` first. It also sets `FONTCONFIG_FILE`; without
+      it, headless Chrome crashes on the first text.
+  - **Set-up:**
+    - It serves `build-web` from a small Node HTTP server on a free local port, in a fresh
+      browser profile, so IndexedDB starts empty.
+    - It uploads the firmware and applets through `#firmware-files` (the same files as
+      `FlashImage::fromBackup`).
+  - **One session runs these steps.** Each step that fails saves
+    `page-test-<step>.png`, and the remaining steps still run:
+    - *boot:* answers Y and Enter, then types `hej`.
+    - *onscreen-key:* a 150 ms tap on the on-screen A must reach `Module._matneo_key`.
+    - *send:* turns on the USB cable switch and presses the on-screen Send key. The text
+      must appear under Output, and the Output badge must count it.
+    - *print:* turns on the printer switch and presses the on-screen Print (F9). The job
+      must appear under Output.
+    - *import:* imports a UTF-8 file with å ä ö into File 2 under Ports, then presses F2.
+    - *state:* downloads the state (Settings), types `zzz`, then restores the downloaded
+      file. After the reload, an export must have File 1, the imported File 2, and no `zzz`.
+    - *phone:* reloads at 390×844 with touch. Taps on the on-screen O and K must type `ok`
+      (checked by an export), and the page must not be wider than the screen.
+    - *applets:* installs matneo Edit under Applets. It must be marked installed and listed
+      under "On the Neo". It is then opened from the Applets menu, and its status line must
+      be on the LCD.
+    - *fullscreen:* the Fullscreen button makes `#device` the fullscreen element.
+  - **Fails** also on a page error, a `console.error` or a failed request.
+  - **Output:** `.tmp/build-web/page-test.png` (the page, as a phone at the end),
+    `page-test-lcd.png`, `page-test-file2.png`, `page-test-phone.png` and
+    `page-test-editor.png`.
+  - **Run it by hand:** `node test/web/page_test.mjs build-web DUMP_DIR OUT_DIR`.
+    - `MATNEO_PAGE_STEPS=send,print` runs only those steps (boot always runs).
+    - `MATNEO_PAGE_TEST_VERBOSE=1` shows Chrome's own output.
+  - **Timing:**
+    - Steps follow the Neo's clock (`matneo_status().seconds`), so a slow machine only makes
+      the test slower.
+    - Physical keys are held 150 ms.
+  - **What the Neo does that the test waits for** (the same natively, in the shared C++):
+    - After the host has enumerated it in keyboard mode, the Neo ignores Send for about 3 s.
+    - Every USB job (export, import, install) ends with a restart. AlphaWord first shows its
+      version screen, and after an applet install the whole OS initialises again first.
+      Keys typed before the editing screen is back are lost. The test waits until the
+      cursor blinks again.
+    - Loading a state is a warm start (`App::loadMachine` resets the CPU with RAM kept). The
+      OS reads keys again after about 3 s.
+    - A reload saves on `pagehide`, but IndexedDB is written asynchronously and the page is
+      gone first. The test clicks *Save now* before it reloads; otherwise up to 10 s of
+      typing would be lost.
 - `app.js` and `keyboard.js` are checked with `node --check`.
 - `web_infrared` (native and web ctest, needs Node) runs `web/infrared.js` in three Node VM
   contexts with a fake module and checks delivery between them.
