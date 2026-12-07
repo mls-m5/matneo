@@ -1,7 +1,34 @@
 # Web version
 
 The same frontend as the desktop program (`src/desktop_main.cpp`, SDL2), compiled with
-Emscripten. The page is plain: `web/index.html` and a small `web/app.js`.
+Emscripten, inside a page that looks like the device: `web/index.html`, `web/style.css`,
+`web/app.js`, the on-screen keyboard `web/keyboard.js` and `web/infrared.js`.
+
+## The page
+
+- **The device:** the LCD (SDL draws the 264×65 picture into `#canvas` at 1:1, CSS scales it
+  with `image-rendering: pixelated`, plus an optional pixel grid), the on/off key, a power LED
+  and the on-screen keyboard below.
+- **The top bar:** power, USB, printer and IR state, and the emulation speed (emulated CPU
+  cycles per second against 33.16 MHz), from `matneo_status()` four times a second.
+- **The side panel** (below the device on narrow screens) has five tabs:
+  - *Device:* power, reset, screenshot, fullscreen (of the device element), save now.
+  - *Ports:* the USB cable, export all files, import a text file into AlphaWord file 1–8,
+    the virtual printer, and infrared between tabs.
+  - *Applets:* our own applets (`site/applets/applets.json`) with Install / Reinstall, any
+    `.os3kapp` from disk, and the list of applets in the Neo's flash (`matneo_applets()`).
+    An installed applet is replaced (removed by its ID first).
+  - *Output:* what the Neo sends (Send text), exports, print jobs and screenshots, newest
+    first, with Copy and Download. A badge counts new items.
+  - *Settings:* key cap labels (US or Swedish), on-screen keyboard on or off, screen style
+    (grey-green, paper white, night), pixel grid, download or restore the state file,
+    forget firmware and state (asks twice).
+- The settings are kept in `localStorage` (`matneo-settings`), per browser.
+- USB jobs run inside one call (one NEO Manager session): the page shows a busy overlay over
+  the LCD first and lets the browser paint it.
+- Dropping a `.os3kapp` on the running page installs it; dropping a `.txt` imports it into the
+  file chosen under Ports.
+- Light and dark follow the system setting.
 
 ## Building and running locally
 
@@ -83,16 +110,20 @@ Before, the applets were left out only because the SDK was inside `if(NOT EMSCRI
 | Keys | Action on the web |
 |---|---|
 | Ctrl+Shift+R | reset |
-| Ctrl+Shift+S | screenshot, downloaded as PNG |
+| Ctrl+Shift+P | the on/off key |
+| Ctrl+Shift+S | screenshot, downloaded as PNG and shown under Output |
 | Ctrl+Shift+F | fullscreen |
 | Ctrl+Shift+Q | save (a page cannot quit) |
-| Ctrl+Shift+U | plug the USB cable in or out; the Neo's Send text is downloaded as `matneo-send-*.txt` |
-| Ctrl+Shift+E | export all files over USB as **one** download, `matneo-export-*.txt`, with a header line per file |
+| Ctrl+Shift+U | plug the USB cable in or out; the Neo's Send text appears under Output |
+| Ctrl+Shift+E | export all files over USB as **one** text, `matneo-export-*.txt`, with a header line per file, under Output |
+| Ctrl+Shift+L | plug the virtual printer in or out |
 
-- Import (Ctrl+Shift+I, `--import-file`) is **native only**: the page has no way yet to choose
-  the text files. Besides, browsers keep Ctrl+Shift+I for their developer tools.
+- Import is a button under Ports (browsers keep Ctrl+Shift+I for their developer tools).
 - The export blocks the page for about a second: it is one NEO Manager session, run inside a
   single frame.
+- Every key is held at least 50 ms of emulated time (`neoKey` in `desktop_main.cpp`): a press
+  and release within one frame (a quick tap, a test driver) would otherwise never be seen by
+  the OS's keyboard scan.
 
 ## On-screen keyboard (`web/keyboard.js`)
 
@@ -172,8 +203,13 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
 - `main()` creates the `App` once and hands `App::frame()` to `emscripten_set_main_loop_arg`
   (requestAnimationFrame). The native loop is not used.
 - The default state path is `/neo/neo.state`.
-- `save()` ends with `FS.syncfs(false)`. The screenshot is handed to `matneoDownload` in
-  `app.js`.
+- `save()` ends with `FS.syncfs(false)`. Screenshots, Send text, exports and print jobs are
+  written to the in-memory file system and handed to `matneoFile(name, type, kind)` in
+  `app.js`, which shows them under Output.
+- There is no border around the LCD picture; the page draws the bezel.
+- Exports for the page: `matneo_key(usage, down)`, `matneo_command(letter)` (the Ctrl+Shift
+  letter), `matneo_import(file, path)`, `matneo_install(path)`, `matneo_status()` and
+  `matneo_applets()` (JSON strings), `matneo_save()`, and the IR functions (above).
 - Exceptions use `-fwasm-exceptions`. The firmware loader reports bad files by throwing.
 
 ## Test

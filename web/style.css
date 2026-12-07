@@ -28,14 +28,14 @@
     --line: #30343a;
     --accent: #5b9dff;
     --shadow: 0 24px 50px -20px rgba(0, 0, 0, .8);
-    --device: #2a2c30;
-    --device-2: #18191c;
+    --device: #3a3d42;
+    --device-2: #24262a;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #15171a; --bg-2: #1b1e22; --card: #1f2226; --text: #e8e9ec; --muted: #9a9ea6; --line: #30343a;
-  --accent: #5b9dff; --shadow: 0 24px 50px -20px rgba(0, 0, 0, .8); --device: #2a2c30; --device-2: #18191c;
+  --accent: #5b9dff; --shadow: 0 24px 50px -20px rgba(0, 0, 0, .8); --device: #3a3d42; --device-2: #24262a;
   color-scheme: dark;
 }
 
@@ -254,3 +254,5 @@ select { padding: 7px 8px; border-radius: 10px; border: 1px solid var(--line); b
 .installed li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .outputs header { flex-wrap: wrap; }
 .outputs header strong { word-break: break-all; min-width: 0; }
+.buttons.stack { grid-template-columns: 1fr; }
+.buttons.stack button, .buttons.stack .button { flex-direction: row; justify-content: center; align-items: center !important; }

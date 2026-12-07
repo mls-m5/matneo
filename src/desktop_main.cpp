@@ -421,7 +421,8 @@ public:
         // Installed already (same ID, not removed): remove that one first.
         const auto data = _session.flash().data();
         bool installed = false;
-        for (const auto &present : FlashImage::fromData({data.begin(), data.end()}).applets()) {
+        const auto image = FlashImage::fromData({data.begin(), data.end()});
+        for (const auto &present : image.applets()) {
             installed = installed || (present.appletId == info->appletId &&
                                       data[present.address - firmware::flashBase + 0x10] == 0xff);
         }
@@ -446,7 +447,8 @@ public:
     std::string webApplets() {
         const auto data = _session.flash().data();
         std::string json = "[";
-        for (const auto &applet : FlashImage::fromData({data.begin(), data.end()}).applets()) {
+        const auto image = FlashImage::fromData({data.begin(), data.end()});
+        for (const auto &applet : image.applets()) {
             if (applet.appletId == 0 || data[applet.address - firmware::flashBase + 0x10] != 0xff) continue;
             std::string name;
             for (char c : applet.name) {
