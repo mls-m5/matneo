@@ -30,7 +30,7 @@ layouts, infrared messages). The stages are described in
 ## Own programs
 
 - [x] A1: m68k gcc toolchain (`/pis/tools/m68k`), SDK in `sdk/` and a hello applet ([docs/applet-sdk.md](docs/applet-sdk.md)).
-- [ ] A2: applet API docs and C library.
+- [x] A2: applet API reference ([docs/applet-api.md](docs/applet-api.md)) with pixel graphics and timing, and the Bounce example.
 - [x] A3: our own text editor applet, matneo Edit ([docs/editor.md](docs/editor.md)); text in applet RAM.
 - [x] A3b: the editor saves to the OS file system (8 files like AlphaWord).
 - [x] A3c: editing features: selection, clipboard shared with AlphaWord, Find, undo, word count; Send types with the computer's layout (Swedish or US).
