@@ -7,3 +7,4 @@ __pycache__/
 .qtc_clangd/
 *.creator.user*
 .tmp/
+/neo-font-editor/
