@@ -4,6 +4,7 @@ The Neo's IR port is **UART 2** of the DragonBall in IrDA SIR mode (see
 [hardware.md](hardware.md#ir-beamer)). matneo models the UART timing and connects two Neos:
 - in one process: `IrLink`, `matneo-check --ir-peer`
 - between two running programs: `matneo --ir-socket`
+- between two tabs of the web page: `web/infrared.js` (BroadcastChannel)
 
 **Result:** the stock Beamer applet beams an AlphaWord file from one emulated Neo to another.
 Neo B saves it and shows it in AlphaWord. The `ctest` test `ir_beam` checks this.
@@ -157,12 +158,28 @@ build/matneo --ir-socket /tmp/neo-ir --state b.state    # second window
   are far above the added latency (about one frame).
 - `--ir-log` prints the sent bytes to stderr; feed them through `tools/irda_decode.py`.
 - The socket class `IrSocket` (`src/ir_socket.*`) is not part of the core and not of the web
-  build.
+  build. The pacing is `IrReceiver` (`src/ir_receiver.*`), in the core and without I/O.
+  It queues received bytes, delivers them one character time apart and drops them under
+  `IrLink`'s rules. The web build uses it too.
+
+## Two browser tabs: `web/infrared.js`
+
+The web page beams to other tabs and windows of the same origin
+(see [web.md](web.md#infrared-between-tabs)):
+
+- Each byte UART 2 sends goes to `window.matneoInfrared(byte, baud, irda)`.
+- `infrared.js` posts the bytes of one burst as one message on
+  `BroadcastChannel('matneo-ir')`.
+- The other tabs pass each byte to `matneo_ir_receive`, which queues it in an
+  `IrReceiver`. The bytes are then paced into UART 2 in 1 ms slices, as with the socket.
+- Every tab with IR on receives (like several Neos facing one beamer). A tab never gets its
+  own bytes.
 
 ## Tests
 
 | Test | What it checks |
 |---|---|
 | `test/machine_test.cpp` | baud rates for the OS's register values, TX FIFO draining and status bits, TX interrupts, flush on TXEN off, receive gating and OLD DATA |
-| `test/ir_link_test.cpp` | delivery both ways after one character time, loss on baud mismatch or receiver off, chaining of callbacks, the Unix socket transport and its pacing |
+| `test/ir_link_test.cpp` | delivery both ways after one character time, loss on baud mismatch or receiver off, chaining of callbacks, `IrReceiver`'s pacing, the Unix socket transport and its pacing |
+| `web_infrared` (ctest, Node) | `web/infrared.js` between three tabs in Node VM contexts: delivery, no echo of a tab's own bytes, nothing while off |
 | `ir_beam` (ctest, needs the dumps) | the complete Beamer transfer above, checked through B's RAM and screen |
