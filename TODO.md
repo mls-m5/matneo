@@ -59,5 +59,5 @@ layouts, infrared messages). The stages are described in
 - [x] Swedish Dvorak and Svorak layouts in matneo Edit (typing and Send).
 - [ ] NEO 2 radio (wireless applets).
 - [x] `matneo-usb`, matneo Edit and Bounce on the real Neo ([docs/real-neo.md](docs/real-neo.md)).
-- [ ] IR Terminal on the real Neo; note the device's OS build (`matneo-usb info`).
+- [ ] IR Terminal on the real Neo. (The device's OS: System 3 Neo 3.1, Jul 25 2006, see docs/real-neo.md.)
 - [ ] Try the web build in a real browser.

@@ -16,8 +16,12 @@ means for matneo Edit, IR Terminal and the SDK, and how to try them safely.
   by `matneo-usb direct` first, the page works.
 - After the batteries ran flat, the Neo asked the lithium-battery question on the next start
   (answer Y).
-- Not yet checked: which OS build the device answers with (`matneo-usb info`'s first line),
-  IR Terminal, and how matneo Edit's selection looks on the device.
+- `matneo-usb info` answers "System 3 Neo 3.1 (Jul 25 2006, 14:49:35)" (**verified**), the
+  same 2006 build as the romdump below. Installed: System UK 3.2, AlphaWordPlus UK 3.1, KAZ
+  Typing Tutor, Calculator, ControlPanel UK, SpellCheck and Thesaurus Large UK, Beamer, the
+  five stock fonts, the owner's fonts (7107, 7108, 7170, 98B2, 98B3), Bounce (FF73) and
+  matneo Edit (FF71). So matneo Edit uses its fallback selection (underline) on this device.
+- Not yet checked: IR Terminal, and how matneo Edit's selection looks on the device.
 
 Labels: **verified** = checked in the files or in matneo; **reported** = from another
 project's notes; **guess** = reasoning without a test.
