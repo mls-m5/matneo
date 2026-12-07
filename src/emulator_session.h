@@ -9,6 +9,7 @@
 #include "isp1763.h"
 #include "lcd.h"
 #include "machine.h"
+#include "usb_printer.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -54,6 +55,11 @@ public:
     Isp1763 &usbChip() { return _usbChip; }
     // Plug the USB cable into a PC (VBUS and the OS's cable-detection pins).
     void setUsbCable(bool plugged);
+    // A virtual USB printer on the Neo's USB-A port (the host side of the
+    // ISP1763A, used by the Print key); nullptr when none is plugged in.
+    UsbPrinter *printer() { return _printer.get(); }
+    // `deviceId`: the IEEE 1284 ID it reports (empty = an HP LaserJet with PCL).
+    void setPrinter(bool plugged, const std::string &deviceId = {});
     // Call after changing the chip from the host side, so its INT reaches the CPU.
     void updateUsbInterrupt();
     Machine &machine() { return _machine; }
@@ -73,6 +79,7 @@ private:
     std::unique_ptr<LcdPort> _lcdLeft;
     std::unique_ptr<LcdPort> _lcdRight;
     std::unique_ptr<UsbPort> _usb;
+    std::unique_ptr<UsbPrinter> _printer;
 };
 
 } // namespace matneo

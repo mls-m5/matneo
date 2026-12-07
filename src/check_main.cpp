@@ -23,6 +23,9 @@
 // --battery MV   battery voltage in millivolts (default 4500); --battery-at T:MV changes it at T
 // --applet   FILE.os3kapp adds a SmartApplet to the flash image; may be repeated
 // --extra-fonts  adds the font applets from the backup's extra-fonts/ (docs/swedish.md)
+// --printer FILE  plugs a virtual USB printer into the Neo's USB-A port; what the Neo
+//            prints (Print key) is written to FILE, and its text to stdout;
+//            --printer-id "MFG:...;CMD:...;" sets its IEEE 1284 device ID
 // --ir-nec   records what UART 2 sends (instead of printing each byte) and prints the
 //            NEC remote frames it forms (IR Terminal's remote mode, docs/ir-hardware.md)
 // --flash-patch ADDR:HEX  overwrites flash bytes at ADDR (hex) after loading, e.g.
@@ -140,6 +143,8 @@ int main(int argc, char **argv) {
     std::vector<std::string> appletPaths;
     bool extraFonts = false;
     bool irNec = false;
+    std::string printerPath; // --printer FILE: a USB printer on the Neo's USB-A port
+    std::string printerId;   // --printer-id ID: its IEEE 1284 device ID
     std::vector<IrUartByte> irBytes;
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> flashPatches;
     struct KeyEvent {
@@ -231,6 +236,8 @@ int main(int argc, char **argv) {
         else if (arg == "--applet" && hasValue) appletPaths.push_back(argv[++i]);
         else if (arg == "--extra-fonts") extraFonts = true;
         else if (arg == "--ir-nec") irNec = true;
+        else if (arg == "--printer" && hasValue) printerPath = argv[++i];
+        else if (arg == "--printer-id" && hasValue) printerId = argv[++i];
         else if (arg == "--flash-patch" && hasValue) {
             const std::string value = argv[++i];
             const auto colon = value.find(':');
@@ -415,6 +422,14 @@ int main(int argc, char **argv) {
         session.onInfrared = [](uint8_t value) { std::printf("ir: %02X\n", value); };
     }
     session.reset();
+    if (!printerPath.empty()) {
+        session.setPrinter(true, printerId);
+        if (usbVerbose) {
+            session.usbChip().onHostTransfer = [](const std::string &line) { std::printf("%s\n", line.c_str()); };
+            session.printer()->onRequest = [](const std::string &line) { std::printf("printer: %s\n", line.c_str()); };
+            session.usbChip().internalHub().onRequest = [](const std::string &line) { std::printf("%s\n", line.c_str()); };
+        }
+    }
 
     // Flash programming by the firmware, merged into ranges (docs/usb.md).
     struct FlashRun {
@@ -710,6 +725,13 @@ int main(int argc, char **argv) {
         if (!stepAll()) break;
     }
 
+    if (!printerPath.empty() && session.printer()) {
+        const auto &data = session.printer()->received();
+        std::ofstream{printerPath, std::ios::binary}.write(reinterpret_cast<const char *>(data.data()),
+                                                           static_cast<std::streamsize>(data.size()));
+        std::printf("printer: %s, %zu bytes; text:\n%s\n", session.printer()->configured() ? "configured" : "not configured",
+                    data.size(), printableText(data).c_str());
+    }
     if (irNec) {
         const auto marks = irMarks(irBytes);
         std::printf("ir: %zu bytes, %zu marks\n", irBytes.size(), marks.size());

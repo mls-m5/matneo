@@ -202,6 +202,13 @@ void EmulatorSession::setUsbCable(bool plugged) {
     _usb->update();
 }
 
+void EmulatorSession::setPrinter(bool plugged, const std::string &deviceId) {
+    if (plugged && !_printer) _printer = deviceId.empty() ? std::make_unique<UsbPrinter>() : std::make_unique<UsbPrinter>(deviceId);
+    _usbChip.attachHostDevice(plugged ? _printer.get() : nullptr);
+    if (!plugged) _printer.reset();
+    _usb->update();
+}
+
 void EmulatorSession::updateUsbInterrupt() {
     _usb->update();
 }

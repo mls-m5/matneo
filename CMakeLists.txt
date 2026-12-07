@@ -29,6 +29,8 @@ add_library(matneo_core STATIC
     src/ir_link.cpp
     src/consumer_ir.cpp
     src/isp1763.cpp
+    src/usb_printer.cpp
+    src/usb_hub.cpp
     src/keymap.cpp
     src/lcd.cpp
     src/machine.cpp
@@ -279,6 +281,10 @@ if(MATNEO_BUILD_GUI AND NOT EMSCRIPTEN)
             -DIMPORT=${CMAKE_CURRENT_SOURCE_DIR}/test/data/usb-import.txt -DOUT=${CMAKE_CURRENT_BINARY_DIR}/desktop-usb
             -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_desktop_usb.cmake)
         set_tests_properties(desktop_usb PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED")
+        # A virtual USB printer (--printer) and the Print key: matneo-print-*.txt/.prn.
+        add_test(NAME desktop_print COMMAND ${CMAKE_COMMAND} -DMATNEO=$<TARGET_FILE:matneo> -DDUMP=${MATNEO_DUMP_DIR}
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/desktop-print -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_desktop_print.cmake)
+        set_tests_properties(desktop_print PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED")
     endif()
 endif()
 
@@ -392,6 +398,18 @@ if(NOT EMSCRIPTEN)
             --type "12:keep me" --usb-enumerate 16 --usb-install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp
             --usb-remove 0xFF71 --usb-expect-no-applet FF71 --usb-expect-file "keep me")
         set_tests_properties(usb_remove_applet PROPERTIES SKIP_RETURN_CODE 77)
+        # Printing (docs/usb.md): the Print key (F9) drives the ISP1763A host controller, its
+        # internal hub and a virtual USB printer; the PCL text arrives line by line.
+        add_test(NAME usb_print COMMAND matneo-check --seconds 28 --press 2:Y --press 3:Enter
+            --type "12:first line" --press 15.2:Enter --type "15.5:second line" --press 20:F9
+            --printer ${CMAKE_CURRENT_BINARY_DIR}/usb-print.prn)
+        set_tests_properties(usb_print PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "printer: configured, [0-9]+ bytes; text:\nfirst line\nsecond line\n")
+        # Without a printer, Print finds only the internal hub and returns to AlphaWord.
+        add_test(NAME usb_print_no_printer COMMAND matneo-check --seconds 24 --press 2:Y --press 3:Enter
+            --type 12:hello --press 13.5:F9
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/print-no-printer.png")
+        set_tests_properties(usb_print_no_printer PROPERTIES SKIP_RETURN_CODE 77)
         if(TARGET matneo-usb)
             # matneo-usb's commands against the emulated Neo (--emulated: the same code as
             # for a real Neo, minus usbfs). States carry the results from test to test.

@@ -10,12 +10,20 @@
 // The host side is not electrical: a UsbHost (usb_host.h) calls the
 // "upstream" functions below (bus reset, SETUP, IN and OUT transactions)
 // and the chip answers with ACK, NAK or STALL as the firmware has set it up.
+//
+// The chip's own host controller (the Neo's USB-A port, used by Print) is
+// modelled as far as the OS's printer driver needs it: the EHCI-like port
+// and command registers, the 24 KiB memory behind the Memory/Data Port
+// registers and the ATL (bulk and control) transfer descriptors, run at once
+// against an IUsbFunction on the root port (section 10; docs/usb.md).
 
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
+#include "usb_hub.h"
+
 #include <vector>
 
 namespace matneo {
@@ -42,8 +50,21 @@ public:
         FrameNumber = 0x74,
         Scratch = 0x78,
         Unlock = 0x7c,
+        UsbCmd = 0x8c,
+        UsbSts = 0x90,
+        FrIndex = 0x98,
+        ConfigFlag = 0x9c,
+        PortSc1 = 0xa0,
+        AtlDoneMap = 0xb0,
+        AtlSkipMap = 0xb2,
+        AtlLastPtd = 0xb4,
         HwModeControl = 0xb6,
         SwReset = 0xb8,
+        HcBufferStatus = 0xba,
+        Memory = 0xc4,
+        HcDataPort = 0xc6,
+        AtlIrqMaskOr = 0xdc,
+        AtlIrqMaskAnd = 0xe2,
         HcInterrupt = 0xd4,
         HcInterruptEnable = 0xd6,
         OtgControlSet = 0xe4,
@@ -106,6 +127,14 @@ public:
     // Start of frame (every 1 ms on full speed).
     void startOfFrame();
 
+    // ---- host side: the internal hub on the root port; a device on its
+    // port 2, the Neo's USB-A socket (nullptr = nothing plugged in) ----
+    static constexpr int hostPort = 2;
+    void attachHostDevice(IUsbFunction *device);
+    UsbHub &internalHub() { return _hub; }
+    // One line per executed transfer descriptor when set (debugging).
+    std::function<void(const std::string &)> onHostTransfer;
+
 private:
     struct Buffer {
         std::vector<uint8_t> data;
@@ -133,6 +162,15 @@ private:
 
     Endpoint &endpoint(int index, bool in) { return _endpoints[static_cast<size_t>(index * 2 + (in ? 1 : 0))]; }
 
+    void resetHost();
+    uint16_t portStatus() const;
+    void writePortStatus(uint16_t value);
+    void processAtl();
+    uint32_t memoryDword(uint32_t cpuAddress) const;
+    void setMemoryDword(uint32_t cpuAddress, uint32_t value);
+    uint8_t memoryByte(uint32_t cpuAddress) const;
+    void setMemoryByte(uint32_t cpuAddress, uint8_t value);
+
     std::array<uint16_t, 128> _registers{};
     std::array<Endpoint, 16> _endpoints{}; // index * 2 + (IN ? 1 : 0)
     uint32_t _dcInterrupt = 0;
@@ -143,6 +181,17 @@ private:
     bool _controlWrite = false; // a control OUT data packet arrived since the last SETUP
     Buffer _setupBuffer;
     bool _vbus = false;
+
+    // Host controller.
+    std::vector<uint16_t> _memory = std::vector<uint16_t>(0x3000); // CPU addresses 0..5FFFh as words
+    uint16_t _memoryPointer = 0;
+    uint32_t _usbCommand = 0;
+    bool _configured = false;     // CONFIGFLAG CF
+    uint16_t _port = 0x2000;      // PORTSC1 bits kept by software: PO, PP, PR, SUSP, PED
+    bool _connectChange = false;  // CSC
+    uint16_t _atlDone = 0;
+    uint16_t _frameIndex = 0;
+    UsbHub _hub; // always on the root port (datasheet 8.9.1)
 };
 
 } // namespace matneo

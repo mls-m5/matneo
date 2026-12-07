@@ -2,6 +2,7 @@
 #include "mls-unit-test/unittest.h"
 #include "usb_host.h"
 #include "usb_neo_transport.h"
+#include "usb_printer.h"
 #include "usb_transfer.h"
 
 #include <array>
@@ -338,6 +339,73 @@ TEST_CASE("applet install refuses images without header or footer") {
     std::vector<uint8_t> image(0x200, 0);
     EXPECT_THROW(protocol.installApplet(image), NeoProtocolError);
     EXPECT_TRUE(neo.sent.empty());
+}
+
+TEST_CASE("printer: GET_DEVICE_ID, bulk OUT data and the text in PCL") {
+    UsbPrinter printer{"MFG:Test;CMD:PCL;"};
+    std::vector<uint8_t> data;
+    EXPECT_TRUE(printer.setup({0xa1, 0x00, 0, 0, 0, 0, 0xff, 0x03}) == IUsbFunction::Result::Ack);
+    EXPECT_TRUE(printer.in(0, 64, data) == IUsbFunction::Result::Ack);
+    EXPECT_EQ(data.size(), 19u); // 2-byte big-endian length + 17 characters
+    EXPECT_EQ(data[1], 19);
+    EXPECT_EQ(std::string(data.begin() + 2, data.end()), "MFG:Test;CMD:PCL;");
+    const std::string job = "\x1b" "E\x1b&k3G\x1b(12Uhej\rdu\r\x1b&l0H\x1b" "E";
+    printer.out(1, std::vector<uint8_t>(job.begin(), job.end()));
+    EXPECT_EQ(printableText(printer.received()), "hej\ndu\n");
+}
+
+TEST_CASE("internal hub: port power, a device on port 2, reset enables it") {
+    UsbHub hub;
+    UsbPrinter printer;
+    hub.attach(2, &printer);
+    std::vector<uint8_t> data;
+    hub.setup({0x23, 0x03, 0x08, 0, 2, 0, 0, 0}); // SET_FEATURE PORT_POWER, port 2
+    hub.setup({0xa3, 0x00, 0, 0, 2, 0, 4, 0});    // GET_STATUS port 2
+    hub.in(0, 4, data);
+    EXPECT_EQ(data[0], 0x01); // connected
+    EXPECT_EQ(data[1], 0x01); // powered
+    EXPECT_EQ(data[2], 0x01); // C_PORT_CONNECTION
+    EXPECT_TRUE(hub.downstream(0) == nullptr);   // not enabled yet
+    hub.setup({0x23, 0x03, 0x04, 0, 2, 0, 0, 0}); // PORT_RESET
+    EXPECT_TRUE(hub.downstream(0) == &printer);
+    EXPECT_TRUE(hub.in(1, 1, data) == IUsbFunction::Result::Ack); // status change bitmap
+    EXPECT_EQ(data[0], 0x04);                                     // port 2
+}
+
+TEST_CASE("host controller: a SETUP PTD to the internal hub runs and reports done") {
+    Isp1763 chip;
+    const auto writeMemory = [&](uint16_t address, std::initializer_list<uint16_t> words) {
+        chip.write16(Isp1763::Memory, address);
+        for (auto word : words) chip.write16(Isp1763::HcDataPort, word);
+    };
+    chip.write16(Isp1763::ConfigFlag, 1);
+    chip.write16(Isp1763::PortSc1, 0x1000);              // port power
+    EXPECT_EQ(chip.read16(Isp1763::PortSc1), 0x1803);   // the hub: connected, change, J
+    chip.write16(Isp1763::PortSc1, 0x1100);              // reset ...
+    chip.write16(Isp1763::PortSc1, 0x1000);              // ... done: enabled
+    EXPECT_EQ((chip.read16(Isp1763::PortSc1) & 0x0004), 0x0004);
+    // GET_DESCRIPTOR(device, 18) at payload 1000h, PTD 0 at C00h.
+    writeMemory(0x1000, {0x0680, 0x0100, 0x0000, 0x0012});
+    const uint32_t dw0 = 1u | 8u << 3 | 64u << 18;  // valid, 8 bytes, max packet 64
+    const uint32_t dw1 = 2u << 10;                  // SETUP, address 0, endpoint 0
+    const uint32_t dw2 = ((0x1000 - 0x400) / 8) << 8;
+    const uint32_t dw3 = 0x80000000u;               // active
+    writeMemory(0x0c00, {static_cast<uint16_t>(dw0), static_cast<uint16_t>(dw0 >> 16), static_cast<uint16_t>(dw1),
+                         static_cast<uint16_t>(dw1 >> 16), static_cast<uint16_t>(dw2), static_cast<uint16_t>(dw2 >> 16),
+                         static_cast<uint16_t>(dw3), static_cast<uint16_t>(dw3 >> 16)});
+    chip.write16(Isp1763::AtlIrqMaskOr, 0x0001);
+    chip.write16(Isp1763::HcInterruptEnable, 0x0100);
+    chip.write16(Isp1763::UsbCmd, 0x0001);              // run
+    chip.write16(Isp1763::HcBufferStatus, 0x0001);      // ATL filled
+    chip.write16(Isp1763::AtlSkipMap, 0xfffe);          // PTD 0 scheduled
+    EXPECT_TRUE(chip.interrupt());
+    EXPECT_EQ((chip.read16(Isp1763::HcInterrupt) & 0x0100), 0x0100);
+    EXPECT_EQ(chip.read16(Isp1763::AtlDoneMap), 0x0001);
+    chip.write16(Isp1763::Memory, 0x0c00);
+    EXPECT_EQ((chip.read16(Isp1763::HcDataPort) & 1), 0); // V cleared
+    chip.write16(Isp1763::Memory, 0x0c0c);
+    EXPECT_EQ(chip.read16(Isp1763::HcDataPort), 8);       // NrBytesTransferred
+    EXPECT_EQ((chip.read16(Isp1763::HcDataPort) & 0x8000), 0); // A cleared
 }
 
 TEST_SUIT_END
