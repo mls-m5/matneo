@@ -94,6 +94,35 @@ Before, the applets were left out only because the SDK was inside `if(NOT EMSCRI
 - The export blocks the page for about a second: it is one NEO Manager session, run inside a
   single frame.
 
+## Infrared between tabs
+
+Two tabs or windows of the page (same origin) can beam to each other, for example with
+Beamer or IR Terminal, as two Neos facing each other ([infrared.md](infrared.md#two-browser-tabs-webinfraredjs)).
+The page loads `web/infrared.js` (copied to `site/`) and uses its API:
+
+```js
+MatneoInfrared.start(Module);      // once the module is ready
+MatneoInfrared.setEnabled(true);   // IR on in this tab; false turns it off
+MatneoInfrared.enabled;            // current state
+MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive', bytes
+```
+
+- C++ hands each byte UART 2 sends, with the UART's baud rate and IrDA flag, to
+  `window.matneoInfrared`.
+- `infrared.js` sends the bytes of a burst as one message on `BroadcastChannel('matneo-ir')`
+  and ignores its own.
+- Received bytes go to the export `matneo_ir_receive(byte, baud, irda)`. The App queues them
+  in an `IrReceiver` and feeds them into UART 2 at their baud rate. Bytes are lost when the
+  receiver is off or the baud rates differ, as on a real Neo.
+- `matneo_ir_enable(on)` (called by `setEnabled`) switches the C++ side.
+  - While IR is on, `runFor` runs in 1 ms slices, as native `--ir-socket` does.
+  - While IR is off, nothing is sent and received bytes are dropped.
+- `matneo_status()` reports `ir`, `irReceived` and `irLost`.
+- Limits:
+  - Browsers slow down timers and requestAnimationFrame in background tabs. Put the two
+    tabs side by side in two windows so both keep running in real time.
+  - Every tab with IR on receives, so open only the two that should talk.
+
 ## How the C++ side differs (`__EMSCRIPTEN__`)
 
 - `main()` creates the `App` once and hands `App::frame()` to `emscripten_set_main_loop_arg`
@@ -114,3 +143,5 @@ Before, the applets were left out only because the SDK was inside `if(NOT EMSCRI
   - It is skipped (77) without the dumps.
 - The page itself (SDL in a browser, IndexedDB) has no automated test: there is no headless
   browser in the build environment. `app.js` is checked with `node --check`.
+- `web_infrared` (native and web ctest, needs Node) runs `web/infrared.js` in three Node VM
+  contexts with a fake module and checks delivery between them.

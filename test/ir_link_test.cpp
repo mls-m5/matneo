@@ -1,5 +1,6 @@
 #include "dragonball.h"
 #include "ir_link.h"
+#include "ir_receiver.h"
 #include "ir_socket.h"
 #include "machine.h"
 #include "mls-unit-test/unittest.h"
@@ -99,6 +100,35 @@ TEST_CASE("the link keeps the machines' own transmit handlers and restores them"
     }
     a.dragonBall().onUartTransmit(1, 0); // the original handler is back
     EXPECT_EQ(calls, 2);
+}
+
+TEST_CASE("IR receiver: queued bytes go into UART 2 one character time apart") {
+    Machine machine;
+    machine.setFlash(resetFlash());
+    machine.reset();
+    DragonBall &uart = machine.dragonBall();
+    irdaSetup(uart);
+    IrReceiver receiver;
+    const double baud = uart.uartBaudRate(1);
+    const double character = 10 / baud;
+    for (uint8_t value : {0xc0, 0x01, 0xc1}) receiver.push(value, baud, true);
+    receiver.deliver(uart, 0.5 * character);
+    EXPECT_EQ(uart.uartReceivePending(1), 0u);
+    receiver.deliver(uart, 1.0 * character);
+    EXPECT_EQ(uart.uartReceivePending(1), 1u);
+    receiver.deliver(uart, 1.6 * character);
+    EXPECT_EQ(uart.uartReceivePending(1), 3u);
+    EXPECT_TRUE(receiver.empty());
+    EXPECT_EQ(receiver.received(), 3u);
+    receiver.deliver(uart, 1.0); // idle: no line time saved up
+    receiver.push(0x55, baud, true);
+    receiver.deliver(uart, 0.5 * character);
+    EXPECT_EQ(uart.uartReceivePending(1), 3u);
+    receiver.push(0x56, baud, false); // not IrDA: lost
+    receiver.push(0x57, baud * 2, true); // other baud rate: lost
+    receiver.deliver(uart, 0.01);
+    EXPECT_EQ(receiver.received(), 4u);
+    EXPECT_EQ(receiver.lost(), 2u);
 }
 
 TEST_CASE("IR socket: two endpoints on one path pass bytes at the baud rate") {
