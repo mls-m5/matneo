@@ -440,6 +440,8 @@ function updateStatus() {
   lastStatus = status;
   setPill('pill-power', status.power, status.power ? 'On' : 'Off');
   $('led').classList.toggle('on', status.power);
+  // The OS does not take keys yet (C++ watches for its first IDLE message after a restart).
+  $('starting').hidden = status.ready !== false || !$('busy').hidden;
   const usbLabel = { unplugged: 'USB', plugged: 'USB plugged', keyboard: 'USB keyboard' }[status.usb];
   setPill('pill-usb', status.usb !== 'unplugged', usbLabel);
   $('pill-printer').hidden = !status.printer;

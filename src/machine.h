@@ -85,6 +85,16 @@ public:
         return requested;
     }
 
+    // A cheap watch on one address (one compare per instruction, unlike onInstruction):
+    // watchHit() turns true when an instruction at `address` is about to run. The frontend
+    // uses it to see the OS deliver its first IDLE message after a restart.
+    void watchPc(uint32_t address) {
+        _watchPc = address;
+        _watchHit = false;
+    }
+    void unwatchPc() { _watchPc = noWatch; }
+    bool watchHit() const { return _watchHit; }
+
     // Level of a port's input pins that are not driven by anything else
     // (default: high, port C low through its pull-downs). For experiments and
     // for wiring like battery sense or the USB cable detection.
@@ -165,6 +175,9 @@ private:
     bool _batteryCounting = false;
     uint64_t _batteryEdge = 0;
     bool _breakRequested = false;
+    static constexpr uint32_t noWatch = 0xffffffff; // odd: never a PC
+    uint32_t _watchPc = noWatch;
+    bool _watchHit = false;
 };
 
 } // namespace matneo

@@ -147,25 +147,14 @@ async function exportText() {
   return item.text;
 }
 
-// A USB session ends with a restart: AlphaWord shows its version screen (after an applet
-// install the whole OS initialises again first), and keys typed meanwhile are lost. Only
-// the editing screen has a blinking cursor: waits until the LCD's left part (the battery
-// symbol at the right is animated) goes back to a frame it showed before.
+// A USB session ends with a restart (AlphaWord's version screen; after an applet install the
+// whole OS initialises again), and so does loading a state. Keys typed meanwhile are lost.
+// matneo_status().ready turns true when the OS sends the focused applet its first IDLE
+// message again; the page shows "Starting…" over the LCD until then.
 async function afterRestart() {
-  // The busy overlay covers the LCD until the USB job has returned.
   await page.waitForFunction(() => document.getElementById('busy').hidden, { timeout: 30000 });
-  const box = await (await page.$('#canvas')).boundingBox();
-  const left = async () => (await page.screenshot({
-    clip: { x: box.x, y: box.y, width: box.width * 0.7, height: box.height }, encoding: 'base64' }));
-  const frames = [await left()];
-  const end = Date.now() + 20000;
-  while (Date.now() < end) {
-    await later(0.25);
-    const frame = await left();
-    if (frame !== frames.at(-1) && frames.slice(0, -1).includes(frame)) return;
-    frames.push(frame);
-  }
-  throw new Error('the Neo did not come back to a blinking cursor after the USB session');
+  await waitStatus((s) => s.ready, 'the Neo to take keys again');
+  await page.waitForFunction(() => document.getElementById('starting').hidden, { timeout: 2000 });
 }
 
 async function waitRunning() {
@@ -339,26 +328,51 @@ try {
     const input = await page.$('#restore');
     await Promise.all([page.waitForNavigation({ timeout: 30000 }), input.uploadFile(path.join(work, stateFile))]);
     await waitRunning();
-    await later(2);
+    await afterRestart();
     const text = await exportText();
     check(text.includes('heja') && text.includes('Blåbär och smörgås: åäö ÅÄÖ'),
           'the restored export lacks the text (File 1 "heja", the imported File 2): ' + JSON.stringify(text));
     check(!text.includes('zzz'), 'the restored state still has the zzz typed after the download');
   });
 
+  // Typing is saved 1.5 s after the last key, so the reload in the next step keeps it
+  // without Save now. Also measures what a save costs in the browser: writing the state file
+  // to the in-memory file system (inside matneo_save) and FS.syncfs to IndexedDB (async).
+  let typedBeforeReload = '';
+  await step('reload', async () => {
+    await page.evaluate(() => {
+      window.pageTestSyncs = [];
+      const syncfs = Module.FS.syncfs;
+      Module.FS.syncfs = function (populate, callback) {
+        const begin = performance.now();
+        return syncfs.call(this, populate, (error) => {
+          window.pageTestSyncs.push(performance.now() - begin);
+          if (callback) callback(error);
+        });
+      };
+    });
+    await page.focus('#canvas');
+    await typeKeys('r');
+    const save = await page.evaluate(() => { // the state changed: a real save
+      const begin = performance.now();
+      Module._matneo_save();
+      return performance.now() - begin;
+    });
+    await typeKeys('l');
+    await later(2.5);
+    const syncs = await page.evaluate(() => window.pageTestSyncs);
+    console.log(`     a save: ${save.toFixed(1)} ms in matneo_save; FS.syncfs ${syncs.map((t) => t.toFixed(0) + ' ms').join(', ')}`);
+    check(syncs.length >= 2, 'the typing was not saved within 2.5 s of the last key');
+    typedBeforeReload = 'rl';
+  });
+
   // A phone: 390x844 with touch; taps on the on-screen keyboard type. The page stays a
   // phone for the steps after this one.
   await step('phone', async () => {
-    // Save now: the save a reload triggers itself (pagehide) does not reach IndexedDB
-    // before the page is gone, and the last autosave can be 10 s old.
-    await showTab('device');
-    await page.click('[data-command="Q"]');
-    await sleep(1000);
     await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     await page.reload({ waitUntil: 'load' });
     await waitRunning();
-    // A loaded state is a warm start: the OS takes about 3 s before it reads keys again.
-    await later(3.5);
+    await afterRestart();
     await recordKeys();
     for (const usage of [0x12, 0x0e]) { // O K
       const key = await page.$(`#keyboard .nk-key[data-usage="${usage}"]`);
@@ -376,6 +390,7 @@ try {
     await page.screenshot({ path: path.join(outDir, 'page-test-phone.png'), fullPage: true });
     const text = await exportText();
     check(text.includes('ok'), 'the taps did not type "ok": ' + JSON.stringify(text.slice(0, 160)));
+    check(text.includes(typedBeforeReload), 'the reload lost the typing saved before it: ' + JSON.stringify(text.slice(0, 160)));
   });
 
   // Applets: install matneo Edit, listed as installed, opened from the Applets menu.
@@ -384,6 +399,9 @@ try {
     const install = await page.waitForSelector('#applet-list li[data-id="FF71"] button', { timeout: 10000 });
     await install.click();
     await page.waitForSelector('#applet-list li[data-id="FF71"].installed', { timeout: 30000 });
+    // The OS initialises again for about 4.5 s: "Starting…" over the LCD.
+    await page.waitForFunction(() => document.getElementById('busy').hidden, { timeout: 30000 });
+    await page.waitForFunction(() => !document.getElementById('starting').hidden, { timeout: 2000 });
     const listed = await page.$eval('#installed-list', (list) => list.textContent);
     check(listed.includes('matneo Edit'), '"On the Neo" does not list matneo Edit: ' + listed);
     await afterRestart();
