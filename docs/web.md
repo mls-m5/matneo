@@ -199,10 +199,11 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
   - Browsers slow down timers and requestAnimationFrame in background tabs. Put the two
     tabs side by side in two windows so both keep running in real time.
   - Every tab with IR on receives, so open only the two that should talk.
-  - Both tabs share IndexedDB, so the same firmware and the same `/neo/neo.state`. A tab
-    opened while another runs boots from the state the first one saved last. The OS can then
-    ask for a restart ("Your AlphaSmart needs to be restarted"), and the two tabs overwrite
-    each other's state when they save.
+  - Each tab is its own Neo (Web Locks `matneo-neo-1` ... `-8`): the first tab uses
+    `/neo/neo.state`; a tab opened while it runs is "Neo 2" (a pill in the top bar). It copies
+    the firmware into memory, unmounts `/neo` (IDBFS writes a whole mount back, so it would
+    overwrite Neo 1's state) and keeps its own state in the IndexedDB database `/neo-2`.
+    "Forget firmware and state" deletes all of them.
 
 ## How the C++ side differs (`__EMSCRIPTEN__`)
 

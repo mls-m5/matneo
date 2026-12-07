@@ -5,8 +5,28 @@
 // matneo_key, matneo_command, matneo_import, matneo_install, matneo_status,
 // matneo_save. The firmware never leaves the browser.
 
-const firmwareDir = '/neo/firmware';
-const statePath = '/neo/neo.state';
+let firmwareDir = '/neo/firmware';
+let statePath = '/neo/neo.state';
+// Each open tab is its own Neo: the first one uses neo.state, a second tab
+// (while the first runs) neo-2.state and so on, held with a Web Lock so two
+// tabs never write the same state. Two tabs can beam to each other over IR.
+let neoNumber = 1;
+
+async function claimNeo() {
+  if (!navigator.locks) return;
+  for (let number = 1; number <= 8; number++) {
+    const claimed = await new Promise((resolve) => {
+      navigator.locks.request('matneo-neo-' + number, { ifAvailable: true }, (lock) => {
+        resolve(Boolean(lock));
+        return lock ? new Promise(() => {}) : undefined; // held while the page lives
+      });
+    });
+    if (claimed) {
+      neoNumber = number;
+      return;
+    }
+  }
+}
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
 let started = false;
@@ -65,13 +85,38 @@ var Module = {
   printErr: emulatorMessage,
   onRuntimeInitialized() {
     const fs = Module.FS;
-    fs.mkdir('/neo');
-    fs.mount(IDBFS, {}, '/neo');
-    fs.syncfs(true, (error) => {
-      if (error) console.error('matneo: reading IndexedDB failed', error);
-      try { fs.mkdir(firmwareDir); } catch (e) { /* already there */ }
+    const synced = (populate) => new Promise((resolve) => fs.syncfs(populate, (error) => {
+      if (error) console.error('matneo: syncing IndexedDB failed', error);
+      resolve();
+    }));
+    (async () => {
+      await claimNeo();
+      fs.mkdir('/neo');
+      fs.mount(IDBFS, {}, '/neo');
+      await synced(true);
+      try { fs.mkdir('/neo/firmware'); } catch (e) { /* already there */ }
+      if (neoNumber > 1) {
+        // A second Neo: IDBFS writes a whole mount back, so this tab must not
+        // keep /neo (Neo 1's state) mounted. It copies the firmware into
+        // memory and keeps its own state in its own database, /neo-N.
+        fs.mkdir('/firmware');
+        for (const name of fs.readdir('/neo/firmware')) {
+          if (name !== '.' && name !== '..') fs.writeFile('/firmware/' + name, fs.readFile('/neo/firmware/' + name));
+        }
+        fs.unmount('/neo');
+        firmwareDir = '/firmware';
+        const own = '/neo-' + neoNumber;
+        fs.mkdir(own);
+        fs.mount(IDBFS, {}, own);
+        await synced(true);
+        statePath = own + '/neo.state';
+        const pill = $('pill-neo');
+        pill.hidden = false;
+        pill.querySelector('b').textContent = 'Neo ' + neoNumber;
+        document.title = 'matneo – Neo ' + neoNumber;
+      }
       checkFirmware();
-    });
+    })();
   },
 };
 
@@ -114,7 +159,7 @@ function start() {
   started = true;
   $('setup').hidden = true;
   document.body.dataset.state = 'running';
-  Module.callMain(['--firmware', firmwareDir, '--scale', '1']);
+  Module.callMain(['--firmware', firmwareDir, '--state', statePath, '--scale', '1']);
   canvas.focus();
   setInterval(updateStatus, 250);
   loadBundledApplets();
@@ -539,8 +584,14 @@ $('forget').addEventListener('click', () => {
   }
   restoring = true;
   // IDBFS keeps the mount point's files in a database named after it.
-  const request = indexedDB.deleteDatabase('/neo');
-  request.onsuccess = request.onerror = request.onblocked = () => location.reload();
+  // Neo 1 is /neo, further tabs' Neos /neo-2 ... /neo-8.
+  const names = ['/neo'];
+  for (let number = 2; number <= 8; number++) names.push('/neo-' + number);
+  let left = names.length;
+  for (const name of names) {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = request.onerror = request.onblocked = () => { if (--left === 0) location.reload(); };
+  }
 });
 
 // ---- Keyboard ----
