@@ -3,6 +3,7 @@
  * DragonBall VZ directly, in IrDA SIR mode like the OS, polling it on the OS's
  * idle messages, and puts the OS's register values back when it is left. */
 #include "../editor/keyboard_layout.h"
+#include "received_text.h"
 
 #include <neo/applet.h>
 #include <neo/syscalls.h>
@@ -46,7 +47,7 @@ static const struct {
 enum { rateCount = sizeof rates / sizeof rates[0] };
 
 enum {
-    columns = 41, /* see docs/editor.md: the 42nd column moves the OS cursor */
+    columns = receivedColumns, /* see docs/editor.md: the 42nd column moves the OS cursor */
     inputCapacity = 120,
     receiveCapacity = 256,
     transmitCapacity = 256,
@@ -198,11 +199,6 @@ static void putRow(int row, char *line, int length) {
     PutStringRaw(line);
 }
 
-static char printable(uint8_t c) {
-    if (c < 0x20 || c == 0x7f) return '.';
-    return (char)c;
-}
-
 /* Rows 1-2: the received bytes, the newest at the end of row 2. */
 static void drawReceived(void) {
     char rows[2][columns + 1];
@@ -223,19 +219,7 @@ static void drawReceived(void) {
         }
     }
     else {
-        /* Text: a CR or LF starts a new row; keep the last two rows. */
-        uint32_t index = receivedCount - available;
-        for (; index < receivedCount; ++index) {
-            const uint8_t byte = received[index % receiveCapacity];
-            if (byte == '\n' && index > 0 && received[(index - 1) % receiveCapacity] == '\r') continue;
-            if (byte == '\r' || byte == '\n' || lengths[1] == columns) {
-                for (int i = 0; i < lengths[1]; ++i) rows[0][i] = rows[1][i];
-                lengths[0] = lengths[1];
-                lengths[1] = 0;
-                if (byte == '\r' || byte == '\n') continue;
-            }
-            rows[1][lengths[1]++] = printable(byte);
-        }
+        receivedTextRows(received, receiveCapacity, receivedCount, rows, lengths);
     }
     putRow(1, rows[0], lengths[0]);
     putRow(2, rows[1], lengths[1]);
@@ -398,13 +382,17 @@ void ProcessMessage(uint32_t messageCode, uint32_t param, uint32_t *status) {
     *status = NEO_REPLY_NONE;
     switch (messageCode) {
     case MSG_SETFOCUS:
-        savedUstcnt = USTCNT2;
-        savedUbaud = UBAUD2;
-        savedUmisc = UMISC2;
-        savedNipr = NIPR2;
+        /* Save the OS's settings only once: a second SETFOCUS without a
+         * KILLFOCUS would read our own values. */
+        if (!active) {
+            savedUstcnt = USTCNT2;
+            savedUbaud = UBAUD2;
+            savedUmisc = UMISC2;
+            savedNipr = NIPR2;
+            savedReleaseEvents = GetKeyReleaseEvents();
+        }
         uartSetup();
         active = 1;
-        savedReleaseEvents = GetKeyReleaseEvents();
         SetKeyReleaseEvents(1);
         ClearScreen();
         draw();

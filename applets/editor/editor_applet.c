@@ -92,13 +92,15 @@ static void loadFile(int slot) {
     unsavedEdits = 0;
 }
 
-/* Writes the editor's text back to its file (if it changed). */
-static void saveFile(void) {
+/* Writes the editor's text back to its file (if it changed). Returns 0 when
+ * there are edits that could not be written: they stay in the editor (the
+ * caller must not load another file over them). */
+static int saveFile(void) {
     cursors[currentFile] = editor.cursor;
-    if (!editor.modified || fileId <= 0) return;
+    if (!editor.modified || fileId <= 0) return 1;
     if (fileTooLarge) {
         statusMessage = "File over 16 KB: not saved";
-        return;
+        return 1; /* read only: the edits are dropped */
     }
     int ok = 0;
     if (FileOpen((uint32_t)fileId, NEO_FILE_OPEN_REWIND) > 0) {
@@ -114,10 +116,10 @@ static void saveFile(void) {
     if (ok) {
         editor.modified = 0;
         unsavedEdits = 0;
+        return 1;
     }
-    else {
-        statusMessage = "Could not save!";
-    }
+    statusMessage = "Could not save! Edits kept";
+    return 0;
 }
 
 /* One screen row: the text padded with spaces, so old characters vanish. */
@@ -342,8 +344,7 @@ static uint32_t handleKey(uint16_t event) {
     }
     for (int slot = 0; slot < fileCount; ++slot) {
         if (key == fileKeys[slot]) {
-            saveFile();
-            loadFile(slot);
+            if (saveFile()) loadFile(slot); /* else keep the edits, warned */
             draw();
             return NEO_REPLY_NONE;
         }
@@ -394,41 +395,19 @@ static uint32_t handleKey(uint16_t event) {
 
 /* Fills the request's output with the key events of the next characters. */
 static uint32_t sendMore(struct NeoUsbRequest *request) {
-    uint16_t *out = (uint16_t *)request->output;
-    uint32_t count = 0;
-    uint32_t capacity = request->outputCapacity / 2;
-    if (capacity > sendChunk) capacity = sendChunk;
-    /* The OS types queued events by key position and holds each key until
-     * its release event; the modifier bits of an event are ignored, so the
-     * modifier keys are pressed and released around the key (Left Shift $08,
-     * Ctrl $4D, Option $26 = HID Left Alt). AltGr characters become Ctrl+Alt,
-     * which Windows reads as AltGr: the Neo has no key for Right Alt. */
-    static const struct {
-        uint16_t bit;
-        uint8_t key;
-    } modifierKeys[] = {{NEO_MOD_LEFT_SHIFT, 0x08}, {NEO_MOD_CTRL, 0x4D}, {NEO_MOD_OPTION, 0x26}};
-    while (sendPosition < editor.length && count + 2 * 8 <= capacity) {
-        uint16_t events[4];
-        const int n = layoutKeysFor(pcLayout, (uint8_t)text[sendPosition++], events);
-        for (int i = 0; i < n; ++i) {
-            if (events[i] & NEO_MOD_OPTION) events[i] |= NEO_MOD_CTRL;
-            for (unsigned m = 0; m < 3; ++m) {
-                if (events[i] & modifierKeys[m].bit) out[count++] = modifierKeys[m].key;
-            }
-            out[count++] = (uint8_t)events[i];
-            out[count++] = (uint16_t)((uint8_t)events[i] | NEO_MOD_KEY_UP);
-            for (int m = 2; m >= 0; --m) {
-                if (events[i] & modifierKeys[m].bit) out[count++] = (uint16_t)(modifierKeys[m].key | NEO_MOD_KEY_UP);
-            }
+    uint32_t capacity = request->outputCapacity;
+    if (capacity > 2 * sendChunk) capacity = 2 * sendChunk;
+    const uint32_t written =
+        layoutTypeKeys(pcLayout, text, editor.length, &sendPosition, (uint8_t *)request->output, capacity);
+    if (written == 0) {
+        if (sendPosition >= editor.length) {
+            sending = 0;
+            statusMessage = "Sent";
+            draw();
         }
+        return 0; /* nothing fits now (no room): the next poll continues */
     }
-    if (sendPosition >= editor.length && count == 0) {
-        sending = 0;
-        statusMessage = "Sent";
-        draw();
-        return 0;
-    }
-    request->outputLength = count * 2;
+    request->outputLength = written;
     return NEO_USB_REPLY_KEYS;
 }
 
@@ -449,7 +428,9 @@ static uint32_t handleUsb(uint32_t code, struct NeoUsbRequest *request) {
         draw();
         return 0;
     case MSG_USB_KEY_DOWN: {
-        const uint16_t event = request->inputLength >= 2 ? *(const uint16_t *)request->input : 0;
+        /* Read bytes: the OS's buffer need not be word aligned. */
+        const uint8_t *input = (const uint8_t *)request->input;
+        const uint16_t event = request->inputLength >= 2 ? (uint16_t)(input[0] << 8 | input[1]) : 0;
         const uint8_t key = (uint8_t)event;
         if ((event & NEO_MOD_CMD) && key == 0x12) { /* Cmd-K: the computer's layout */
             pcLayout = (KeyboardLayout)((pcLayout + 1) % LAYOUT_COUNT);
@@ -485,8 +466,10 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
             for (int slot = 0; slot < fileCount; ++slot) findOrCreateFile(slot);
             started = 1;
         }
-        /* Read the file again: it may have changed (NEO Manager, neotools). */
-        loadFile(currentFile);
+        /* Read the file again: it may have changed (NEO Manager, neotools).
+         * Edits that could not be saved are kept instead (and saved now if
+         * there is room again). */
+        if (!editor.modified || saveFile()) loadFile(currentFile);
         /* Raw key events (with modifiers) instead of the OS's characters. */
         savedReleaseEvents = GetKeyReleaseEvents();
         SetKeyReleaseEvents(1);

@@ -15,6 +15,7 @@ extern "C" {
 #endif
 
 #define EDITOR_NEWLINE '\r'
+#define EDITOR_CHECKPOINTS 32
 
 typedef struct Editor {
     char *text;
@@ -38,6 +39,11 @@ typedef struct Editor {
     uint32_t undoRemoved;
     uint32_t undoInserted;
     int undoState;
+    /* Known line starts (ascending, at least 512 bytes apart), so finding the
+     * line of an offset does not lay out a long paragraph from its start every
+     * time. An edit at p drops those at or after p - columns. */
+    uint32_t checkpoints[EDITOR_CHECKPOINTS];
+    int checkpointCount;
 } Editor;
 
 void editorInit(Editor *editor, char *buffer, uint32_t capacity, int columns, int rows);
@@ -99,7 +105,9 @@ uint32_t editorNextLine(const Editor *editor, uint32_t lineStart);
 /* Make the cursor visible by moving `top`. */
 void editorScrollToCursor(Editor *editor);
 
-/* Screen position of the cursor relative to the view (row, column). */
+/* Screen position of the cursor relative to the view (row, column). At the
+ * end of a full line the column is capped at columns - 1, so the cursor stays
+ * on the screen (the next character starts a new line). */
 void editorCursorCell(const Editor *editor, int *row, int *column);
 
 /* Calls `drawRow` for each view row with the visible text of that row

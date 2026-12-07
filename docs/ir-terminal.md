@@ -37,7 +37,8 @@ receives while it is open.
 
 ## The UART (MC68VZ328UM chapter 14)
 
-On opening, the applet saves `USTCNT2`, `UBAUD2`, `UMISC2` and `NIPR2` and
+On opening, the applet saves `USTCNT2`, `UBAUD2`, `UMISC2` and `NIPR2` (once:
+a second `MSG_SETFOCUS` without `MSG_KILLFOCUS` keeps the saved values) and
 sets them like the OS does for IrDA (see [hardware.md](hardware.md#ir-beamer)):
 
 | Register | Value |
@@ -113,6 +114,7 @@ Consequences:
 
 | Test | What it checks |
 |---|---|
+| `irterm` (host, `test/irterm_test.cpp`) | the text view (`received_text.c`): CR, LF, CR LF, dots, wrapping, the ring after it wraps |
 | `applet_irterm` | two Neos (`matneo-check --ir-peer`) open IR Terminal; A types "hej" and Enter at 9600 baud; B shows "hej" (`irterm-send.png`, `irterm-receive.png`) |
 | `applet_irterm_hex` | both switch to 115200 baud; A sends the hex line `c0ffee`; B shows `C0 FF EE` in hex view (`irterm-hex-send.png`, `irterm-hex-receive.png`) |
 

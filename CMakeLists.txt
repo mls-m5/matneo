@@ -45,7 +45,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 # The editor applet's portable core, built for the host to test it.
-add_library(matneo_editor_host STATIC applets/editor/editor_core.c applets/editor/keyboard_layout.c)
+add_library(matneo_editor_host STATIC applets/editor/editor_core.c applets/editor/keyboard_layout.c
+    applets/irterm/received_text.c)
 target_include_directories(matneo_editor_host PUBLIC applets/editor)
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
@@ -76,6 +77,10 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     target_link_libraries(editor_core_test PRIVATE matneo_editor_host matneo_test_main)
     target_compile_features(editor_core_test PRIVATE cxx_std_20)
     add_test(NAME editor_core COMMAND editor_core_test)
+    add_executable(irterm_test test/irterm_test.cpp)
+    target_link_libraries(irterm_test PRIVATE matneo_editor_host matneo_test_main)
+    target_compile_features(irterm_test PRIVATE cxx_std_20)
+    add_test(NAME irterm COMMAND irterm_test)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
@@ -274,9 +279,10 @@ if(NOT EMSCRIPTEN)
     matneo_add_applet(hello examples/hello/hello.c)
     matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
         applets/editor/keyboard_layout.c)
-    matneo_add_applet(irterm applets/irterm/irterm.c applets/editor/keyboard_layout.c)
+    matneo_add_applet(irterm applets/irterm/irterm.c applets/irterm/received_text.c applets/editor/keyboard_layout.c)
     matneo_add_applet(bounce examples/bounce/bounce.c)
     matneo_add_applet(sdk_check test/applets/sdk_check.c)
+    matneo_add_applet(editor_bench test/applets/editor_bench.c applets/editor/editor_core.c)
     if(MATNEO_APPLET_SDK AND TARGET matneo AND NOT EMSCRIPTEN)
         # The desktop frontend installs our own applets (over USB into a saved state).
         target_compile_definitions(matneo PRIVATE

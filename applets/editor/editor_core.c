@@ -29,6 +29,7 @@ void editorInit(Editor *editor, char *buffer, uint32_t capacity, int columns, in
     editor->undoRemoved = 0;
     editor->undoInserted = 0;
     editor->undoState = 0;
+    editor->checkpointCount = 0;
 }
 
 void editorSetText(Editor *editor, const char *text, uint32_t length) {
@@ -41,6 +42,7 @@ void editorSetText(Editor *editor, const char *text, uint32_t length) {
     editor->modified = 0;
     editor->selecting = 0;
     editor->undoState = 0;
+    editor->checkpointCount = 0;
 }
 
 /* ------------------------------------------------------------- line layout */
@@ -97,12 +99,39 @@ static uint32_t paragraphStart(const Editor *editor, uint32_t offset) {
     return offset;
 }
 
+enum { checkpointSpacing = 512 };
+
+/* Called for every edit at `position`: a line's wrapping looks at most
+ * `columns` bytes past its start, so earlier line starts stay valid. */
+static void forgetCheckpoints(Editor *editor, uint32_t position) {
+    int count = 0;
+    while (count < editor->checkpointCount && editor->checkpoints[count] + (uint32_t)editor->columns < position) {
+        ++count;
+    }
+    editor->checkpointCount = count;
+}
+
 uint32_t editorLineStartOf(const Editor *editor, uint32_t offset) {
-    uint32_t start = paragraphStart(editor, offset);
+    /* The cache is not part of the editor's visible state. */
+    Editor *cache = (Editor *)editor;
+    /* The nearest known line start at or before the offset... */
+    int index = editor->checkpointCount - 1;
+    while (index >= 0 && editor->checkpoints[index] > offset) --index;
+    const uint32_t checkpoint = index >= 0 ? editor->checkpoints[index] : 0;
+    /* ...unless a new line comes after it: then the paragraph starts there. */
+    uint32_t start = offset;
+    while (start > checkpoint && editor->text[start - 1] != EDITOR_NEWLINE) --start;
+    if (index < 0 && start > 0) start = paragraphStart(editor, start);
+    uint32_t lastCheckpoint = index >= 0 ? checkpoint : 0;
     for (;;) {
         const uint32_t next = editorNextLine(editor, start);
         if (next > offset) return start;
         start = next;
+        if (start >= lastCheckpoint + checkpointSpacing && cache->checkpointCount < EDITOR_CHECKPOINTS &&
+            (cache->checkpointCount == 0 || start > cache->checkpoints[cache->checkpointCount - 1])) {
+            cache->checkpoints[cache->checkpointCount++] = start;
+            lastCheckpoint = start;
+        }
     }
 }
 
@@ -157,6 +186,7 @@ static int replaceText(Editor *editor, uint32_t position, uint32_t removed, cons
                        int kind) {
     if (editor->length - removed + inserted > editor->capacity) return 0;
     recordUndo(editor, position, removed, inserted, kind);
+    forgetCheckpoints(editor, position);
     const uint32_t tail = position + removed;
     moveBytes(editor->text + position + inserted, editor->text + tail, editor->length - tail);
     moveBytes(editor->text + position, bytes, inserted);
@@ -236,6 +266,7 @@ int editorInsertFromTail(Editor *editor, uint32_t count) {
     editorDeleteSelection(editor);
     if (count == 0 || editor->length + count > editor->capacity) return 0;
     const uint32_t position = editor->cursor;
+    forgetCheckpoints(editor, position);
     /* The new bytes are at [length, length + count): rotate them to the cursor. */
     reverseBytes(editor->text, position, editor->length);
     reverseBytes(editor->text, editor->length, editor->length + count);
@@ -280,6 +311,7 @@ int editorUndo(Editor *editor) {
         return 0;
     }
     const uint32_t tail = position + inserted;
+    forgetCheckpoints(editor, position);
     moveBytes(editor->text + position + removed, editor->text + tail, editor->length - tail);
     moveBytes(editor->text + position, editor->undoBuffer, removed);
     editor->length = editor->length - inserted + removed;
@@ -486,6 +518,7 @@ void editorCursorCell(const Editor *editor, int *row, int *column) {
     }
     *row = r;
     *column = (int)(editor->cursor - cursorLine);
+    if (*column >= editor->columns) *column = editor->columns - 1;
 }
 
 void editorDraw(Editor *editor, EditorDrawRow drawRow, void *context) {

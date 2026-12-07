@@ -71,6 +71,9 @@ the same way (neotools and NEO Manager read files per applet; see
   `FileSetCurrentLength(-3)` (the saved length, as AlphaWord), `FileClose`.
 - Every `MSG_SETFOCUS` reads the file again, so changes made by a file
   transfer show up. The cursor position of each file is kept in RAM.
+- If writing fails (no file space), the status row says "Could not save!
+  Edits kept": a File key then stays in the file, and `MSG_SETFOCUS` keeps
+  the text in RAM and tries to save it again instead of reading the file.
 
 ## The OS file system (OS 3.14)
 
@@ -118,7 +121,8 @@ How it works (OS 3.14; message facts from betawise
 messages. `MSG_USB_PLUG` ($30001) is answered with $11 (keep the editor's
 screen). The Send key arrives as `MSG_USB_KEY_DOWN` ($3001E, a
 `NeoUsbRequest` whose input is the key event); the editor answers 3 with up
-to 32 key events in the output buffer, and again on every
+to 32 key events in the output buffer (whole characters only, written as
+bytes; `layoutTypeKeys`; with too little room it answers 0 and waits), and again on every
 `MSG_USB_SEND_POLL` ($30007) until the text is done. The OS types queued
 events by key position and keeps each key down until its release event
 (key | $80), and it ignores the modifier bits of an event: modifiers are
@@ -149,6 +153,13 @@ applet only maps keys and draws:
 - **Find**: case-insensitive for ASCII and Latin-1, from the cursor or after
   the selection, wrapping around; the match is selected.
 - RAM: 16 KiB text, 1 KiB undo, about 40 bytes for Find and the counts.
+- **Long paragraphs**: finding the start of a screen line means wrapping from
+  the start of its paragraph. The core remembers up to 32 line starts (one
+  every 512 bytes, forgotten from the edited place on) and starts from the
+  nearest. Measured in the emulator with a 16 KiB paragraph
+  (`test/applets/editor_bench.c`, `build/editor_bench.os3kapp`): 10 Up keys
+  2164 → 66 ms, 10 inserts 4279 → 79 ms, 10 cursor positions 1056 → 6 ms.
+- A full 41-character line puts the cursor on its last cell, not past it.
 
 ## How it gets the keys
 

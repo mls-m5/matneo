@@ -247,6 +247,89 @@ TEST_CASE("find: case-insensitive, after the cursor, wrapping, selects the match
     EXPECT_FALSE(editorFind(&editor, "four", 4));
 }
 
+TEST_CASE("the cursor stays on screen at the end of a full line") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 10, 3);
+    type(editor, "abcdefghij"); // exactly 10 columns
+    int row = 0, column = 0;
+    editorCursorCell(&editor, &row, &column);
+    EXPECT_EQ(row, 0);
+    EXPECT_EQ(column, 9);
+}
+
+TEST_CASE("line starts with checkpoints match a fresh layout after random edits") {
+    static char buffer[20000];
+    static char undo[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 41, 3);
+    editorSetUndoBuffer(&editor, undo, sizeof undo);
+    uint32_t seed = 12345;
+    const auto random = [&seed](uint32_t limit) {
+        seed = seed * 1103515245u + 12345u;
+        return (seed >> 8) % limit;
+    };
+    for (int i = 0; i < 16000; ++i) editorInsert(&editor, static_cast<char>(i % 7 == 6 ? ' ' : 'a' + i % 7));
+    static char copy[20000];
+    for (int step = 0; step < 300; ++step) {
+        editor.cursor = random(editor.length + 1);
+        const uint32_t action = random(6);
+        if (action == 0) editorInsert(&editor, ' ');
+        else if (action == 1) editorInsert(&editor, 'x');
+        else if (action == 2) editorBackspace(&editor);
+        else if (action == 3) editorDelete(&editor);
+        else if (action == 4 && random(10) == 0) editorInsert(&editor, EDITOR_NEWLINE);
+        else if (action == 5) editorUndo(&editor);
+        // A fresh editor without checkpoints is the reference.
+        Editor fresh;
+        for (uint32_t k = 0; k < editor.length; ++k) copy[k] = buffer[k];
+        editorInit(&fresh, copy, sizeof copy, 41, 3);
+        fresh.length = editor.length;
+        for (int probe = 0; probe < 5; ++probe) {
+            const uint32_t offset = random(editor.length + 1);
+            const uint32_t expected = editorLineStartOf(&fresh, offset);
+            fresh.checkpointCount = 0;
+            const uint32_t actual = editorLineStartOf(&editor, offset);
+            if (actual != expected) {
+                EXPECT_EQ(actual, expected);
+                return;
+            }
+        }
+    }
+    EXPECT_TRUE(editor.checkpointCount > 0);
+}
+
+TEST_CASE("layoutTypeKeys: whole characters only, never an empty reply loop") {
+    const char text[] = "a@";
+    uint8_t out[64];
+    uint32_t position = 0;
+    // No room: nothing written, nothing skipped.
+    EXPECT_EQ(layoutTypeKeys(LAYOUT_SWEDISH, text, 2, &position, out, 0), 0u);
+    EXPECT_EQ(position, 0u);
+    // 'a' (press and release: 4 bytes) fits, '@' (Ctrl, Option, 2, and the
+    // releases: 12 bytes) does not.
+    EXPECT_EQ(layoutTypeKeys(LAYOUT_SWEDISH, text, 2, &position, out, 8), 4u);
+    EXPECT_EQ(position, 1u);
+    EXPECT_EQ(int{out[0]}, 0x00);
+    EXPECT_EQ(int{out[1]}, 0x18); // a down
+    EXPECT_EQ(int{out[3]}, 0x98); // a up
+    EXPECT_EQ(layoutTypeKeys(LAYOUT_SWEDISH, text, 2, &position, out, 64), 12u);
+    EXPECT_EQ(position, 2u);
+    const uint8_t expected[12] = {0x00, 0x08 + 0x45, 0x00, 0x26, 0x00, 0x37, 0x00, 0xb7, 0x00, 0xa6, 0x00, 0xcd};
+    // Ctrl ($4D) down, Option ($26) down, 2 ($37) down/up, Option up, Ctrl up.
+    EXPECT_EQ(int{out[1]}, int{expected[1]});
+    EXPECT_EQ(int{out[3]}, 0x26);
+    EXPECT_EQ(int{out[5]}, 0x37);
+    EXPECT_EQ(int{out[7]}, 0xb7);
+    EXPECT_EQ(int{out[9]}, 0xa6);
+    EXPECT_EQ(int{out[11]}, 0xcd);
+    // A character the layout cannot type is skipped.
+    const char swedish[] = "\xe5";
+    position = 0;
+    EXPECT_EQ(layoutTypeKeys(LAYOUT_US, swedish, 1, &position, out, 64), 0u);
+    EXPECT_EQ(position, 1u);
+}
+
 TEST_CASE("layoutKeysFor: characters to key events for the computer's layout") {
     uint16_t keys[4];
     // Swedish: å ä ö on their own keys, AltGr as Option, Shift for =.

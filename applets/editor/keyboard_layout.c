@@ -109,6 +109,41 @@ int layoutKeysFor(KeyboardLayout layout, uint8_t c, uint16_t events[4]) {
     return events[0] ? 1 : 0;
 }
 
+uint32_t layoutTypeKeys(KeyboardLayout layout, const char *text, uint32_t length, uint32_t *position, uint8_t *out,
+                        uint32_t capacity) {
+    /* Logical codes of the modifier keys (betawise os3k_keyboard.h). */
+    static const struct {
+        uint16_t bit;
+        uint8_t key;
+    } modifierKeys[] = {{NEO_MOD_LEFT_SHIFT, 0x08}, {NEO_MOD_CTRL, 0x4D}, {NEO_MOD_OPTION, 0x26}};
+    uint32_t written = 0;
+    while (*position < length) {
+        uint16_t events[4];
+        const int n = layoutKeysFor(layout, (uint8_t)text[*position], events);
+        uint16_t words[16];
+        int count = 0;
+        for (int i = 0; i < n; ++i) {
+            uint16_t event = events[i];
+            if (event & NEO_MOD_OPTION) event |= NEO_MOD_CTRL; /* AltGr = Ctrl+Alt (Windows) */
+            for (unsigned m = 0; m < 3; ++m) {
+                if (event & modifierKeys[m].bit) words[count++] = modifierKeys[m].key;
+            }
+            words[count++] = (uint8_t)event;
+            words[count++] = (uint16_t)((uint8_t)event | NEO_MOD_KEY_UP);
+            for (int m = 2; m >= 0; --m) {
+                if (event & modifierKeys[m].bit) words[count++] = (uint16_t)(modifierKeys[m].key | NEO_MOD_KEY_UP);
+            }
+        }
+        if (written + 2u * (uint32_t)count > capacity) break; /* does not fit: next time */
+        for (int i = 0; i < count; ++i) {
+            out[written++] = (uint8_t)(words[i] >> 8);
+            out[written++] = (uint8_t)words[i];
+        }
+        ++*position;
+    }
+    return written;
+}
+
 uint8_t layoutCharacter(KeyboardLayout layout, uint16_t keyEvent) {
     if (keyEvent & (NEO_MOD_KEY_UP | NEO_MOD_CTRL | NEO_MOD_CMD)) return 0;
     const uint8_t key = (uint8_t)(keyEvent & 0xFF);

@@ -77,6 +77,17 @@ uint8_t layoutCharacter(KeyboardLayout layout, uint16_t keyEvent);
  * dead key and the letter (é = ´ e). AltGr characters use NEO_MOD_OPTION. */
 int layoutKeysFor(KeyboardLayout layout, uint8_t c, uint16_t events[4]);
 
+/* The key events that type text[*position ...] on a computer set to
+ * `layout`, for USB keyboard mode (docs/editor.md, Send): for each key the
+ * modifier keys are pressed, the key pressed and released, the modifiers
+ * released (the OS ignores modifier bits in queued events); AltGr characters
+ * are sent with Ctrl+Option. Whole characters only, as big-endian 16-bit
+ * words (byte writes: any alignment), at most `capacity` bytes. *position
+ * moves past what was written and past characters the layout cannot type.
+ * Returns the bytes written: 0 when the next character does not fit. */
+uint32_t layoutTypeKeys(KeyboardLayout layout, const char *text, uint32_t length, uint32_t *position, uint8_t *out,
+                        uint32_t capacity);
+
 #ifdef __cplusplus
 }
 #endif
