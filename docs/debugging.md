@@ -34,7 +34,8 @@ three; then one line each) instead of stopping.
 Two Neos with an IR beam between them (`--ir-peer`, `--peer-press`, `--ir-log`, ...):
 [infrared.md](infrared.md).
 
-The older options (`--seconds`, `--press`, `--type`, `--screen`, `--expect-screen`, `--log`)
+The older options (`--seconds`, `--press`, `--hold`, `--type`, `--power`, `--battery`, `--port`,
+`--screen`, `--expect-screen`, `--log`)
 are described at the top of `src/check_main.cpp`.
 
 ## Example output

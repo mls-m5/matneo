@@ -16,17 +16,19 @@ project's notes; **guess** = reasoning without a test.
   (**verified**, [hardware.md](hardware.md#the-users-romdump)).
 - So the device runs a **2006 build**, with its code in the top half of the 2 MiB flash. The
   2012 OS runs from `0x00410000` (**verified**).
-- "System UK 3.2" in `appletlist.json` is the System applet's *header* version. The 2012
-  package carries the same "System UK 3.20" header (`matneo-usb --emulated info`,
-  **verified**), so this number does not tell the two OS builds apart. The build date does.
+- "System UK 3.2" in `appletlist.json` is the System applet's *header* version (minor byte
+  `$02`). The 2012 package's header has the minor byte `$14`, listed as "System UK 3.20" by
+  `matneo-usb --emulated info` (**verified**). The build date is what tells the two OS builds
+  apart ([hardware.md](hardware.md#os-version-numbers)).
 - betawise inventoried two Neo images (**reported**,
   `betawise/research/syscalls/rom-availability.md`):
   - "Neo 3.01", with its code at `0x005Cxxxx`, like the user's dump;
   - "Neo 3.21", with its code at `0x0042xxxx`.
 - Our 2012 image is neither of them byte for byte:
   - its SHA-256 differs from betawise's 3.21;
-  - over USB it answers "System 3 Neo 3.17 (May 23 2012)", while other docs here call it
-    OS 3.14 after NEO Manager's naming;
+  - over USB it answers "System 3 Neo 3.17 (May 23 2012)", while these docs call it
+    OS 3.14 (the version fields behind both numbers:
+    [hardware.md](hardware.md#os-version-numbers));
   - its syscall table at `$44F092` has every entry a constant 0x74..0xA8 bytes below the
     3.21 addresses, so it is a neighbouring build with the same layout (**verified**).
 - The device's applets are AlphaWord Plus UK 3.1, KAZ 3.0, Calculator 3.0, Control Panel

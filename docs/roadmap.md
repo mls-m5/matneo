@@ -6,14 +6,46 @@ tests are in `ctest`. Status is tracked in [TODO.md](../TODO.md).
 
 Main goals, in order:
 
-1. Run the owner's firmware dump (System 3.2.32 UK) and show the LCD pixel by
-   pixel, with the keyboard working, in a native window.
+1. Run the owner's firmware and show the LCD pixel by pixel, with the keyboard
+   working, in a native window. (The device's own OS, 3.2 from 2006, was not
+   dumped completely; matneo runs OS 3.14 from NEO Manager 3.9 with the owner's
+   applets: [hardware.md](hardware.md#os-version-numbers).)
 2. Write our own programs for the Neo: an applet built with gcc for m68k, then
    a text editor of our own, other keyboard layouts, and sending arbitrary
    serial data over the infrared port.
 3. Moving files between the Neo and a computer over USB, also when the computer
    has a different keyboard layout.
 4. Web version (emscripten), the same core.
+
+## Status (December 2026)
+
+| Stage | State |
+|---|---|
+| C1-C3 CPU, SingleStepTests, disassembler | done ([cpu.md](cpu.md)) |
+| M1-M6 machine | done: boots to AlphaWord, LCD, keyboard, flash writes, power and battery |
+| F1 native window, F2 debugging tools | done ([frontends.md](frontends.md), [debugging.md](debugging.md)) |
+| F3 web | builds, the Node test boots the firmware; not yet tried in a real browser ([web.md](web.md)) |
+| A1-A4 SDK, applet API, matneo Edit, layouts | done ([applet-sdk.md](applet-sdk.md), [editor.md](editor.md)) |
+| A5 infrared | done: IR link between two emulated Neos (Beamer works), IR Terminal applet ([infrared.md](infrared.md), [ir-terminal.md](ir-terminal.md)) |
+| U1-U4 USB | done against the emulated Neo: keyboard-mode Send, direct mode, files, applet install; `matneo-usb` for a real Neo untested on hardware ([usb.md](usb.md), [usb-transfer.md](usb-transfer.md)) |
+| Stock applets | all run except the wireless ones and Print ([compatibility.md](compatibility.md)) |
+| CI | native CTest, applets and web site ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) |
+
+## Open
+
+- **Printing (F9).** The OS prints as a USB host through the ISP1763A; matneo
+  has no host controller, so Print ends in an OS assertion
+  ([compatibility.md](compatibility.md#print-f9)).
+- **NEO 2 radio.** The wireless applets (Responder, Accelerated Reader,
+  Keywords) wait for the radio. The OS's probe on Port E/B/M is documented
+  ([compatibility.md](compatibility.md#wireless-neo-2-radio)); the radio's
+  protocol is unknown.
+- **Real hardware.** `matneo-usb` (files, applet install), matneo Edit and IR
+  Terminal on a real Neo, Send with AltGr characters on Linux, IR against a
+  PC IrDA adapter ([real-neo.md](real-neo.md), [ir-hardware.md](ir-hardware.md)).
+- **Web in a real browser.** Only the Node test has run the web build.
+- **The device's own OS.** Only a window of the 2006 OS 3.2 was read back;
+  a full dump would let matneo run exactly what the device runs.
 
 ## C – CPU
 
@@ -60,8 +92,8 @@ Main goals, in order:
 
 ## A – own applications
 
-- **A1 toolchain.** gcc for m68k (`gcc-m68k-linux-gnu` or a bare-metal
-  `m68k-elf` build in `/pis/tools`), a linker script and a header that build an
+- **A1 toolchain.** gcc for m68k (the Bootlin m68k-68xxx uClibc toolchain,
+  gcc 14.3, in `/pis/tools/m68k`), a linker script and a header that build an
   `.os3kapp` with our own code. Acceptance: a "hello" applet that the real
   firmware lists and runs in the emulator.
 - **A2 applet API.** Document the firmware's applet calls (screen, keyboard,
@@ -73,11 +105,9 @@ Main goals, in order:
   system if the firmware allows it.
 - **A5 infrared.** Send arbitrary bytes over the IR port (UART/IrDA) from
   an applet; in the emulator the IR output is a log or a TCP/pipe endpoint.
-  Status: the emulated UART 2 already carries the Beamer applet's IrDA SIR
-  frames (discovery XID frames `FF… C0 FF 3F … C1`, seen with matneo-check).
-  Next: an IrLAP frame decoder for the log, an "IR cable" between two
-  emulator instances (so Beamer can beam from one emulated Neo to another),
-  and our own applet that programs UART 2 directly to send raw bytes.
+  Done: the emulated UART 2 carries the Beamer applet's IrDA SIR frames,
+  `--ir-log` with `tools/irda_decode.py` decodes IrLAP, two emulated Neos (or two programs over a socket)
+  beam to each other, and IR Terminal programs UART 2 directly.
 
 ## U – USB
 

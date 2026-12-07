@@ -19,6 +19,22 @@ The images used:
 Addresses in this document are 68k addresses. Unless a section says otherwise, they refer to
 the 2012 OS (`os3kneorom.os3kos`).
 
+### OS version numbers
+
+The docs call the 2012 build **OS 3.14** and the device's 2006 build **OS 3.2**; the build
+dates (May 23 2012, Jul 25 2006) are what tells them apart. The numbers come from different
+version fields (**verified** in the files and with `matneo-usb --emulated info`):
+
+| Field | 2012 OS | Device (2006) | Read as |
+|---|---|---|---|
+| System applet header, bytes `0x3C..0x3E` (major, minor, revision character) | 3, `$14`, ' ' | 3, `$02`, ' ' | "3.14" when the minor byte is read as hex (our name); "3.20" in decimal (`appletlist.json`, `matneo-usb` applet list) |
+| OS ID block at `$5FFFC4`, checked by the Small ROM | `$0304` | not dumped | |
+| OS ID block copies at `$44FFC4` and `$46FFC4` (in the OS segment), sent as the USB version reply | `$0311` | not dumped | `matneo-usb info` prints the bytes in decimal: "System 3 Neo 3.17" |
+
+The boot screen shows no version. On a device, `matneo-usb info` (or Ctrl-Shift-Option-Cmd-B)
+gives the build date, which is the reliable way to tell the builds apart
+([real-neo.md](real-neo.md#1-which-os-the-device-runs)).
+
 ## CPU and clock
 
 - CPU: **Motorola/Freescale DragonBall VZ, MC68VZ328**, a 68EC000 core plus on-chip peripherals

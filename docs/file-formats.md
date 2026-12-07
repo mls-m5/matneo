@@ -51,7 +51,7 @@ Verified header (2012 UK image, 395,264 = `0x60800` bytes):
 | `0x19` | ≈27 | "May 23 2012, 13:21:34" | build date, NUL terminated |
 | `0x34..0x3F` | 12 | `FF…` | |
 | `0x40..0x47` | 8 | `0` | |
-| `0x48` | 4 | `0x0003953E` | file offset of the embedded **System applet header** (`C0FFEEAD`, "System UK" 3.14, rom_size `0x62000`, settings_offset `0x395C6`, flags `0x11`). At runtime it is at `0x0044953E`. Not a checksum: byte sums were tested. |
+| `0x48` | 4 | `0x0003953E` | file offset of the embedded **System applet header** (`C0FFEEAD`, "System UK", version bytes 3, `$14`, ' ' ([hardware.md](hardware.md#os-version-numbers)), rom_size `0x62000`, settings_offset `0x395C6`, flags `0x11`). At runtime it is at `0x0044953E`. Not a checksum: byte sums were tested. |
 | `0x4C` | 4 | `0` | |
 | `0x50` | 3 × 8 | (addr, len) pairs | segment table |
 | `0x68..0x6F` | 8 | `0` | |

@@ -50,16 +50,19 @@ ctest --test-dir build --output-on-failure -j8
 
 Shared tools live in `/pis/tools` (only the lead agent writes there; ask it for
 new tools): `cmake/`, `pylib/` (capstone 68000 disassembler, pypdf),
-`680x0-tests/` (SingleStepTests for the 68000), `m68k/` (gcc 14 for the
-applets: `source /pis/tools/m68k/env.sh`), `emsdk/` (web build:
-`source /pis/tools/emsdk/env.sh`), `docs/` (datasheets as PDF and extracted
+`680x0-tests/` (SingleStepTests for the 68000), `m68k/` (Bootlin gcc 14.3 for
+the applets; CMake finds `/pis/tools/m68k/bin/m68k-buildroot-linux-uclibc-gcc`
+itself), `emsdk/` (web build: `source /pis/tools/emsdk/env.sh`), `cabextract/`
+(for the NEO Manager installers), `docs/` (datasheets as PDF and extracted
 text: MC68VZ328, ST7565R, M29W320EB, ISP1161A1, ISP1763A) and `ref/`
 (betawise, neo-re and neotools for reading; do not copy their code: neotools
 is GPL, betawise MIT needs attribution).
 
 Useful while debugging the firmware: `build/matneo-check` (boot headless,
 press keys, screenshots, traces, syscall logs; see docs/debugging.md) and
-`build/matneo-dis FILE 0x410000 START COUNT` (addresses in hex with 0x).
+`build/matneo-dis FILE 0x410000 START COUNT` (FILE loaded at the given address, e.g.
+`os3kneorom.os3kos`, which runs at 0x410000; addresses in hex with 0x).
+`python3 tools/check_links.py` checks the links in the docs.
 
 ## Working with several agents
 

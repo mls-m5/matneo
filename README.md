@@ -1,10 +1,11 @@
 # matneo
 
-Emulator for the AlphaSmart Neo 2 in development. It runs the original
-firmware (dumped from your own device) and shows the LCD pixel by pixel. The
-goal after that is writing our own programs for the Neo: a text editor, other
-keyboard layouts and sending data over the infrared port. See
-[TODO.md](TODO.md) and [docs/roadmap.md](docs/roadmap.md).
+Emulator for the AlphaSmart Neo (and Neo 2). It runs the original firmware
+(the OS from NEO Manager 3.9 with the applets from your own device) and shows
+the LCD pixel by pixel, with USB and infrared emulated. It also has an SDK and
+our own applets: a text editor with Swedish and US layouts, and an IR
+terminal. Status and open items: [docs/roadmap.md](docs/roadmap.md#status-december-2026)
+and [TODO.md](TODO.md).
 
 All rights reserved, Mattias Lasersköld. No license has been chosen yet.
 
@@ -35,7 +36,7 @@ build/matneo
 - The PC keyboard is the Neo's keyboard. Ctrl+Shift+R resets, Ctrl+Shift+S takes a
   screenshot, Ctrl+Shift+F toggles fullscreen, and Ctrl+Shift+Q quits.
 
-Our own applets (the text editor matneo Edit, built with the m68k gcc when it is
+Our own applets (matneo Edit and IR Terminal, built with the m68k gcc when it is
 found) are installed automatically, into a saved state over the emulated USB cable;
 `--applet FILE` adds others.
 

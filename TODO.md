@@ -46,3 +46,16 @@ layouts, infrared messages). The stages are described in
 - [x] U2b: USB in the frontends: Ctrl+Shift+U plugs the cable and captures Send as text, Ctrl+Shift+E exports the files, Ctrl+Shift+I imports ([docs/usb.md](docs/usb.md)).
 - [x] U4: install and remove applets over USB: works against the emulated Neo (the OS programs our flash model); `matneo-usb install/remove` for a real Neo, untested on hardware.
 - [x] U3: `matneo-usb` for a real Neo (Linux usbfs): list, get, put files ([docs/usb-transfer.md](docs/usb-transfer.md)); not yet tried on hardware.
+
+## Compatibility and infrastructure
+
+- [x] Compatibility sweep of the stock applets ([docs/compatibility.md](docs/compatibility.md), `tools/compat_sweep.py`).
+- [x] CI: native CTest, applets, web site (`.github/workflows/ci.yml`).
+- [x] Documentation link check (`tools/check_links.py`).
+
+## Open
+
+- [ ] USB printing (ISP1763A host controller and a printer device).
+- [ ] NEO 2 radio (wireless applets).
+- [ ] Try `matneo-usb`, matneo Edit and IR Terminal on the real Neo ([docs/real-neo.md](docs/real-neo.md)).
+- [ ] Try the web build in a real browser.
