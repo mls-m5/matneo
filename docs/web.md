@@ -16,6 +16,28 @@ cd build-web/site && python3 -m http.server 8000
 `build-web/site` holds `index.html`, `app.js`, `matneo.js` and `matneo.wasm`. Any static web
 server works; the page needs no special headers.
 
+## Our own applets on the site
+
+When the m68k gcc is found (`MATNEO_APPLET_SDK`, see [applet-sdk.md](applet-sdk.md)), the web
+build also builds our SmartApplets. The cross gcc is a host program, and the Emscripten
+toolchain file searches programs on the host (`CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER`).
+Before, the applets were left out only because the SDK was inside `if(NOT EMSCRIPTEN)`.
+
+- `build-web/site/applets/` gets `editor.os3kapp`, `irterm.os3kapp`, `hello.os3kapp` and
+  `bounce.os3kapp` (target `site_applets`).
+- `build-web/site/applets/applets.json` lists them in that order. Name, ID, version and
+  description come from each image's header; `tools/applet_index.py` copies the images and
+  writes the list:
+
+  ```json
+  [{"file": "editor.os3kapp", "name": "matneo Edit", "id": "FF71", "version": "0.1",
+    "description": "Text editor with US and Swedish layouts"}]
+  ```
+
+- Without the m68k gcc (as in CI's web job) the site has no `applets/` directory.
+- These are our own applets, so the site may ship them. The firmware and the stock applets
+  are never shipped.
+
 ## The firmware is never bundled
 
 - On the first visit the page asks for the files: a file picker, or drop them anywhere on
