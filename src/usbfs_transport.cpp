@@ -60,7 +60,8 @@ std::optional<std::string> findDevice(unsigned productId) {
 }
 
 const char *const udevHelp =
-    "Add a udev rule for both of the Neo's identities (keyboard mode BD04, direct mode BD01),\n"
+    "Run tools/install_udev_rule.sh (from the matneo source folder), or by hand:\n"
+    "add a udev rule for both of the Neo's identities (keyboard mode BD04, direct mode BD01),\n"
     "for example /etc/udev/rules.d/50-alphasmart.rules with\n"
     "  SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"081e\", ATTRS{idProduct}==\"bd01\", MODE=\"0660\", GROUP=\"plugdev\"\n"
     "  SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"081e\", ATTRS{idProduct}==\"bd04\", MODE=\"0660\", GROUP=\"plugdev\"\n"

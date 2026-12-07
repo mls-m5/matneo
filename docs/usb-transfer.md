@@ -139,8 +139,10 @@ back unchanged on export (tested in the emulator, `usb_import_export`).
   | timeouts | 2 s per reply, longer for applet program (10 s) and finalize (30 s) | emulator only |
 
   The device nodes need read/write access for **both** product IDs, because the Neo
-  re-enumerates (from BD04 to BD01). Use a udev rule in
-  `/etc/udev/rules.d/50-alphasmart.rules`; the tool prints this when access is denied:
+  re-enumerates (from BD04 to BD01). `tools/install_udev_rule.sh` writes the rule (with
+  `TAG+="uaccess"`, for the logged-in user) to `/etc/udev/rules.d/50-alphasmart.rules` if it
+  is not there yet, reloads udev and asks before replacing a different file. By hand: a udev
+  rule in that file; the tool prints this when access is denied:
 
   ```text
   SUBSYSTEMS=="usb", ATTRS{idVendor}=="081e", ATTRS{idProduct}=="bd01", MODE="0660", GROUP="plugdev"

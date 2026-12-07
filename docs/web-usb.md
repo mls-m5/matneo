@@ -56,8 +56,8 @@ tested against the emulated Neo; the WebUSB part is new.
 same computer as the browser and open `http://localhost:8000/usb.html` (or forward the port with
 `ssh -L 8000:localhost:8000`); for a phone, put `build-web/` on an https host.
 
-On Linux, Chrome needs the same udev permissions as `matneo-usb` and neotools
-([usb-transfer.md](usb-transfer.md)). On Android no setup is needed; the browser asks.
+On Linux, Chrome needs the same udev permissions as `matneo-usb` and neotools: run
+`tools/install_udev_rule.sh` ([usb-transfer.md](usb-transfer.md)). On Android no setup is needed; the browser asks.
 
 ## When it does not work
 
