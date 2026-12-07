@@ -111,7 +111,9 @@ A fixed map like the table is enough. Both existing emulators use one.
    - An emulator can mirror flash at address 0 until the first chip-select write, or map the
      Small ROM's first 8 bytes at 0.
    - The RAM vector table at `0x00000000..0x000003FF` is filled by the OS later. For example,
-     vector 10 (Line-A, address `0x28`) = `0x00426768`.
+     vector 10 (Line-A, address `0x28`) = `0x004266D8` after boot (read in matneo). That is
+     the syscall dispatcher: `andi.l #$7FC` of the A-line word indexes the table at `$44F092`
+     ([real-neo.md](real-neo.md)).
 2. Small ROM init (`0x0040042A`):
    - `SCR = 0x1C`, `PLLCR = 0x2490`
    - all GPIO ports, chip selects
