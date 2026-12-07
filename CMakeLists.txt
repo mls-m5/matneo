@@ -127,6 +127,18 @@ if(NOT EMSCRIPTEN)
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/lcd-contrast.png")
         set_tests_properties(power_auto_off power_cycle power_two_button battery_status battery_low lcd_contrast
             PROPERTIES SKIP_RETURN_CODE 77)
+        # Swedish in AlphaWord (docs/swedish.md): with the backup's extra fonts, Ctrl-Option-Cmd-F,
+        # 7 x Down = "Custom Font 1" (SVtech6), the US keys ; [ ' show ö å ä; then the stock
+        # Option combinations (Option-U O, Option-A, Option-U A) type real ö å ä.
+        add_test(NAME swedish_font COMMAND matneo-check --extra-fonts --seconds 27 --press 2:Y --press 3:Enter
+            --hold 12:0.4:Ctrl --hold 12:0.4:Option --hold 12:0.4:Command --press 12.1:F
+            --press 13:Down --press 13.3:Down --press 13.6:Down --press 13.9:Down --press 14.2:Down
+            --press 14.5:Down --press 14.8:Down --press 15.2:Enter
+            --type "16:sm;rg[sbord" --hold "19:1.0:Left Shift" --type "19.1:[;2" --press 20.2:Enter
+            --type 20.5:sm --hold 21:0.3:Option --press 21.1:U --press 21.4:O --type 21.7:rg
+            --hold 22.3:0.3:Option --press 22.4:A --type 22.7:sbord --hold 25:0.3:Option --press 25.1:U --press 25.4:A
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/swedish-font.png")
+        set_tests_properties(swedish_font PROPERTIES SKIP_RETURN_CODE 77)
         # Two Neos in lockstep (docs/infrared.md): A types "hello beam" and sends
         # File 1 with Beamer, B receives it into File 1 and opens it in AlphaWord.
         add_test(NAME ir_beam COMMAND matneo-check --ir-peer --seconds 50

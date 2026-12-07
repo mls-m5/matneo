@@ -1,6 +1,7 @@
 #include "firmware.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
@@ -37,6 +38,46 @@ std::optional<AppletInfo> firmware::parseApplet(const std::vector<uint8_t> &imag
     info.versionMajor = image[offset + 0x3c];
     info.versionMinor = image[offset + 0x3d];
     return info;
+}
+
+std::vector<std::filesystem::path> firmware::extraFontFiles(const std::filesystem::path &backupDir,
+                                                            std::vector<std::string> *skipped) {
+    const auto folder = backupDir / "extra-fonts";
+    std::vector<std::filesystem::path> candidates;
+    for (const auto &directory : {folder / "Swedish&Danish fonts", folder}) {
+        std::error_code error;
+        std::vector<std::filesystem::path> files;
+        for (const auto &entry : std::filesystem::directory_iterator{directory, error}) {
+            auto extension = entry.path().extension().string();
+            for (auto &c : extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            if (entry.is_regular_file() && extension == ".os3kapp") files.push_back(entry.path());
+        }
+        std::sort(files.begin(), files.end(), [](const auto &a, const auto &b) {
+            // SV before DK: the Swedish fonts win the shared ID.
+            const bool aSwedish = a.filename().string().rfind("SV", 0) == 0;
+            const bool bSwedish = b.filename().string().rfind("SV", 0) == 0;
+            return aSwedish != bSwedish ? aSwedish : a.filename() < b.filename();
+        });
+        candidates.insert(candidates.end(), files.begin(), files.end());
+    }
+    std::vector<std::filesystem::path> result;
+    std::vector<std::pair<uint16_t, std::string>> ids;
+    for (const auto &path : candidates) {
+        const auto image = readFile(path);
+        const auto info = parseApplet(image);
+        if (!info || info->romSize != image.size()) {
+            if (skipped) skipped->push_back(path.filename().string() + ": not a SmartApplet");
+            continue;
+        }
+        const auto same = std::find_if(ids.begin(), ids.end(), [&](const auto &id) { return id.first == info->appletId; });
+        if (same != ids.end()) {
+            if (skipped) skipped->push_back(path.filename().string() + ": same applet ID as " + same->second);
+            continue;
+        }
+        ids.emplace_back(info->appletId, path.filename().string());
+        result.push_back(path);
+    }
+    return result;
 }
 
 FlashImage::FlashImage() : _data(flashSize, 0xff) {}

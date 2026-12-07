@@ -69,3 +69,10 @@ Then use Beamer (the stock applet) or IR Terminal on both
 
 [web.md](web.md): the same program in the browser; you choose the firmware
 files once and they stay in the browser.
+
+## 7. Swedish (å ä ö)
+
+[swedish.md](swedish.md): Option-A, Option-U A and Option-U O in AlphaWord on the
+stock firmware; the Swedish fonts from the backup (`build/matneo --extra-fonts`,
+then Ctrl-Option-Cmd-F), which show `[ ; '` as å ö ä for Send to a Swedish PC;
+and matneo Edit's Swedish layout.

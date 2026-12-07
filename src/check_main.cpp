@@ -21,6 +21,7 @@
 // --power T  press the on/off key at T seconds (may be repeated)
 // --battery MV   battery voltage in millivolts (default 4500); --battery-at T:MV changes it at T
 // --applet   FILE.os3kapp adds a SmartApplet to the flash image; may be repeated
+// --extra-fonts  adds the font applets from the backup's extra-fonts/ (docs/swedish.md)
 // --port     T:PORT:VALUE sets the input level of port PORT (A..M) to VALUE (hex) at T s
 // --press    T:KEY presses KEY (a name from keymap.cpp, e.g. Y, Enter, Space) at
 //            T seconds for 0.1 s; may be repeated. --type T:TEXT types letters,
@@ -131,6 +132,7 @@ int main(int argc, char **argv) {
     std::string screenPath;
     std::string expectPath;
     std::vector<std::string> appletPaths;
+    bool extraFonts = false;
     struct KeyEvent {
         double time;
         KeyPosition position;
@@ -216,6 +218,7 @@ int main(int argc, char **argv) {
         }
         else if (arg == "--expect-screen" && hasValue) expectPath = argv[++i];
         else if (arg == "--applet" && hasValue) appletPaths.push_back(argv[++i]);
+        else if (arg == "--extra-fonts") extraFonts = true;
         else if (arg == "--port" && hasValue) {
             const std::string value = argv[++i];
             const auto first = value.find(':');
@@ -327,6 +330,16 @@ int main(int argc, char **argv) {
     if (irPeer) peer = std::make_unique<EmulatorSession>();
     try {
         auto image = FlashImage::fromBackup(dumpDir);
+        if (extraFonts) {
+            std::vector<std::string> skipped;
+            const auto fonts = firmware::extraFontFiles(dumpDir, &skipped);
+            for (const auto &line : skipped) std::printf("extra fonts: skipped %s\n", line.c_str());
+            if (fonts.empty()) {
+                std::fprintf(stderr, "matneo-check: no font applets in %s/extra-fonts\n", dumpDir.c_str());
+                return 77;
+            }
+            for (const auto &path : fonts) appletPaths.push_back(path.string());
+        }
         for (const auto &path : appletPaths) {
             try {
                 image.addApplet(firmware::readFile(path));
@@ -560,7 +573,13 @@ int main(int argc, char **argv) {
             usb::HidTextCapture capture;
             while (now < end) {
                 const auto report = usbHost.inPacket(2, 0.01);
-                if (report) capture.feed(*report);
+                if (!report) continue;
+                capture.feed(*report);
+                if (usbVerbose) {
+                    std::printf("usb: report");
+                    for (const auto byte : *report) std::printf(" %02X", byte);
+                    std::printf("\n");
+                }
             }
             usbTyped = capture.text();
             std::printf("usb: keyboard reports typed \"%s\"\n", usbTyped.c_str());

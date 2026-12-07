@@ -212,8 +212,19 @@ For the emulator this means:
   - betawise `fonts/FontApplet.c` and `fontgen.py` write this format
   - `os3k_display.h` has the `FontHeader_t` layout
   - the ROM system fonts are returned by `CallSysInt(0x0700/0x4000)`
-- **Open**: copy the exact glyph layout into this document when we need to render fonts
-  outside the OS. The OS does it itself otherwise.
+- Layout, found in all 19 font applets of the backup (`tools/neo_font.py` reads it):
+  - The 16-byte font header sits just in front of the footer `CAFEFEED`, followed by a
+    two-byte word (`02 xx`), plus two bytes of padding in Extra Large.
+  - Header fields: height, maximum width and maximum glyph bytes (one byte each), a pad
+    byte, then three long words: the file offsets of the width table, the offset table and
+    the bitmap. The applet's init code (e.g. SVtech6 `$0138`) copies the header to its A5
+    data and adds the applet's address to the three offsets.
+  - Width table: 256 bytes, one per character code. Offset table: 256 big-endian words,
+    each glyph's offset into the bitmap.
+  - A glyph of width w is stored like the LCD's RAM: for each band of 8 rows, w column
+    bytes, bit 0 on top.
+  - Messages: 1 returns the name (e.g. "Custom Font 1"), 2 the header in A5, and 6 the
+    height (the header's first byte).
 
 ## NEO Manager USB protocol
 
