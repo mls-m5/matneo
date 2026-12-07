@@ -7,7 +7,8 @@ our own applets: a text editor with Swedish and US layouts, and an IR
 terminal. Status and open items: [docs/roadmap.md](docs/roadmap.md#status-december-2026)
 and [TODO.md](TODO.md).
 
-All rights reserved, Mattias Lasersköld. No license has been chosen yet.
+Copyright Mattias Lasersköld. Licensed under the GNU General Public License, version 3 or
+later ([LICENSE](LICENSE)); third-party parts: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Building
 

@@ -25,7 +25,8 @@ laptop keyboard with a monochrome LCD). Read this file first, then
   after a blank line if needed). Author: Mattias Lasersköld
   <mattias.l.sk@gmail.com> (already set in the repo's git config).
   Never commit firmware dumps or anything from `alphasmart-neo-backup/`.
-- **License:** all rights reserved (no license yet). Do not add license files.
+- **License:** GPL-3.0-or-later ([LICENSE](LICENSE)). Code taken from elsewhere must have a
+  compatible license and goes into [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - No connections to the local network (192.168.*). Internet for documentation
   and downloads is fine.
 
@@ -59,8 +60,9 @@ the applets; CMake finds `/pis/tools/m68k/bin/m68k-buildroot-linux-uclibc-gcc`
 itself), `emsdk/` (web build: `source /pis/tools/emsdk/env.sh`), `cabextract/`
 (for the NEO Manager installers), `docs/` (datasheets as PDF and extracted
 text: MC68VZ328, ST7565R, M29W320EB, ISP1161A1, ISP1763A) and `ref/`
-(betawise, neo-re and neotools for reading; do not copy their code: neotools
-is GPL, betawise MIT needs attribution).
+(betawise, neo-re and neotools. neotools is GPL-3 and betawise MIT, both compatible;
+code taken from them needs an entry in THIRD_PARTY_NOTICES.md; neo-re: check its license
+first).
 
 Useful while debugging the firmware: `build/matneo-check` (boot headless,
 press keys, screenshots, traces, syscall logs; see docs/debugging.md) and
