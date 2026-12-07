@@ -236,7 +236,9 @@ flash 22.3620: program $566094..$566095 (2 bytes)         remove: flags high wor
   reading back (`$412E84`), as for its other flash writes ([flash.md](flash.md)).
 
 Tools:
-- `matneo-usb install FILE.os3kapp --yes` and `matneo-usb remove ID --yes` for a real Neo.
+- `matneo-usb install FILE.os3kapp --yes [--replace]` and `matneo-usb remove ID --yes` for a
+  real Neo; with `--emulated` against the emulated one (ctests `usb_tool_*`,
+  [usb-transfer.md](usb-transfer.md)).
   These are **not yet tried on a real device**.
 - `matneo-check --usb-install FILE`, `--usb-remove 0xID`, `--usb-expect-applet ID` /
   `--usb-expect-no-applet ID`, `--flash-log`.

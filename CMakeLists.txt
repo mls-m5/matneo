@@ -82,6 +82,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
     # File transfer with a real Neo over usbfs (docs/usb-transfer.md).
     add_executable(matneo-usb src/usb_main.cpp src/usbfs_transport.cpp)
     target_link_libraries(matneo-usb PRIVATE matneo_core)
+    target_compile_definitions(matneo-usb PRIVATE MATNEO_DUMP_DIR="${MATNEO_DUMP_DIR}")
 endif()
 
 if(NOT EMSCRIPTEN)
@@ -139,6 +140,12 @@ if(NOT EMSCRIPTEN)
             --hold 22.3:0.3:Option --press 22.4:A --type 22.7:sbord --hold 25:0.3:Option --press 25.1:U --press 25.4:A
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/swedish-font.png")
         set_tests_properties(swedish_font PROPERTIES SKIP_RETURN_CODE 77)
+        # Recovery path (docs/usb-transfer.md): right Shift + , . / held at power-on, the
+        # password "ernie", Enter: the Small ROM Updater waits for USB.
+        add_test(NAME small_rom_updater COMMAND matneo-check --seconds 9 --hold "0:2:Right Shift" --hold 0:2:,
+            --hold 0:2:. --hold 0:2:/ --type 4:ernie --press 6:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/small-rom-updater.png")
+        set_tests_properties(small_rom_updater PROPERTIES SKIP_RETURN_CODE 77)
         # Two Neos in lockstep (docs/infrared.md): A types "hello beam" and sends
         # File 1 with Beamer, B receives it into File 1 and opens it in AlphaWord.
         add_test(NAME ir_beam COMMAND matneo-check --ir-peer --seconds 50
@@ -331,6 +338,53 @@ if(NOT EMSCRIPTEN)
             --type "12:keep me" --usb-enumerate 16 --usb-install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp
             --usb-remove 0xFF71 --usb-expect-no-applet FF71 --usb-expect-file "keep me")
         set_tests_properties(usb_remove_applet PROPERTIES SKIP_RETURN_CODE 77)
+        if(TARGET matneo-usb)
+            # matneo-usb's commands against the emulated Neo (--emulated: the same code as
+            # for a real Neo, minus usbfs). States carry the results from test to test.
+            set(usb_tool_dir ${CMAKE_CURRENT_BINARY_DIR}/usb-tool)
+            set(usb_tool $<TARGET_FILE:matneo-usb>)
+            file(MAKE_DIRECTORY ${usb_tool_dir})
+            add_test(NAME usb_tool_info COMMAND ${usb_tool} --emulated info)
+            set_tests_properties(usb_tool_info PROPERTIES PASS_REGULAR_EXPRESSION "A000  AlphaWordPlus UK 3.1")
+            add_test(NAME usb_tool_put_needs_yes COMMAND ${usb_tool} --emulated put 1
+                ${CMAKE_CURRENT_SOURCE_DIR}/test/data/usb-import.txt)
+            set_tests_properties(usb_tool_put_needs_yes PROPERTIES PASS_REGULAR_EXPRESSION "nothing written; add --yes")
+            add_test(NAME usb_tool_put COMMAND ${usb_tool} --emulated --save-state ${usb_tool_dir}/put.state
+                put 1 ${CMAKE_CURRENT_SOURCE_DIR}/test/data/usb-import.txt --yes)
+            set_tests_properties(usb_tool_put PROPERTIES PASS_REGULAR_EXPRESSION "file 1 written and verified"
+                FIXTURES_SETUP usb_tool_put)
+            add_test(NAME usb_tool_get COMMAND ${usb_tool} --emulated-state ${usb_tool_dir}/put.state get 1)
+            add_test(NAME usb_tool_get_all COMMAND ${usb_tool} --emulated-state ${usb_tool_dir}/put.state
+                get-all ${usb_tool_dir}/all)
+            add_test(NAME usb_tool_files COMMAND ${usb_tool} --emulated-state ${usb_tool_dir}/put.state files)
+            set_tests_properties(usb_tool_get PROPERTIES PASS_REGULAR_EXPRESSION "Hello from the PC")
+            set_tests_properties(usb_tool_get_all PROPERTIES PASS_REGULAR_EXPRESSION "alphaword-1-File 1.txt: 38 bytes")
+            set_tests_properties(usb_tool_files PROPERTIES PASS_REGULAR_EXPRESSION "1  File 1 .*key File 1")
+            set_tests_properties(usb_tool_get usb_tool_get_all usb_tool_files PROPERTIES FIXTURES_REQUIRED usb_tool_put)
+            add_test(NAME usb_tool_install COMMAND ${usb_tool} --emulated --save-state ${usb_tool_dir}/installed.state
+                install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp --yes)
+            set_tests_properties(usb_tool_install PROPERTIES PASS_REGULAR_EXPRESSION "installed matneo Edit 0.1"
+                FIXTURES_SETUP usb_tool_installed)
+            add_test(NAME usb_tool_install_twice COMMAND ${usb_tool} --emulated-state ${usb_tool_dir}/installed.state
+                install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp --yes)
+            add_test(NAME usb_tool_install_replace COMMAND ${usb_tool} --emulated-state ${usb_tool_dir}/installed.state
+                install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp --yes --replace)
+            add_test(NAME usb_tool_remove COMMAND ${usb_tool} --emulated-state ${usb_tool_dir}/installed.state
+                remove FF71 --yes)
+            set_tests_properties(usb_tool_install_twice PROPERTIES PASS_REGULAR_EXPRESSION "is already installed")
+            set_tests_properties(usb_tool_install_replace PROPERTIES PASS_REGULAR_EXPRESSION "replaced matneo Edit 0.1")
+            set_tests_properties(usb_tool_remove PROPERTIES PASS_REGULAR_EXPRESSION "removed matneo Edit")
+            set_tests_properties(usb_tool_install_twice usb_tool_install_replace usb_tool_remove
+                PROPERTIES FIXTURES_REQUIRED usb_tool_installed)
+            add_test(NAME usb_tool_install_bad COMMAND ${usb_tool} --emulated
+                install ${CMAKE_CURRENT_SOURCE_DIR}/test/data/usb-import.txt --yes)
+            set_tests_properties(usb_tool_install_bad PROPERTIES PASS_REGULAR_EXPRESSION "not a SmartApplet.*nothing sent")
+            add_test(NAME usb_tool_keyboard COMMAND ${usb_tool} --emulated keyboard)
+            set_tests_properties(usb_tool_keyboard PROPERTIES PASS_REGULAR_EXPRESSION "returns to keyboard mode")
+            set_tests_properties(usb_tool_info usb_tool_put_needs_yes usb_tool_put usb_tool_get usb_tool_get_all
+                usb_tool_files usb_tool_install usb_tool_install_twice usb_tool_install_replace usb_tool_remove
+                usb_tool_install_bad usb_tool_keyboard PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
         # Find (F11): "ett tva ett", Home, Find "ett", Enter twice: the second
         # "ett" is selected (inverted).
         add_test(NAME applet_editor_find COMMAND matneo-check --seconds 25 ${open_editor}

@@ -90,23 +90,92 @@ back unchanged on export (tested in the emulator, `usb_import_export`).
   `--usb-import N=FILE`, `--usb-keyboard S` with `--press T:Send`; see
   [usb.md](usb.md#matneo-check-options).
 - **U3**: `matneo-usb`, a small Linux tool (usbfs, no libusb needed) that talks
-  direct mode to a real Neo. Written (`src/usb_main.cpp`,
-  `src/usbfs_transport.cpp`, protocol in `src/neo_protocol.cpp`, tested
-  against a simulated Neo in `test/neo_protocol_test.cpp`) but **not yet tried
-  on a real Neo**:
+  direct mode to a real Neo (`src/usb_main.cpp`, `src/usbfs_transport.cpp`,
+  protocol in `src/neo_protocol.cpp`). **Not yet tried on a real Neo.**
+  - With `--emulated` (or `--emulated-state FILE`, plus `--save-state FILE`) it runs the
+    same command code against an emulated Neo booted from the backup, through the
+    emulated USB controller. The ctests `usb_tool_*` cover every command this way. Only
+    `usbfs_transport.cpp` (finding the device, the switch, the bulk transfers) is not
+    covered by any test.
 
   ```sh
-  build/matneo-usb info                # OS version and applets
-  build/matneo-usb files               # AlphaWord's files
-  build/matneo-usb get 1               # File 1 as UTF-8 on stdout
-  build/matneo-usb get-all backup/     # backup/File 1.txt ... File 8.txt
-  build/matneo-usb put 2 text.txt --yes   # replace File 2
-  build/matneo-usb files --applet FF71    # matneo Edit's files
-  build/matneo-usb keyboard            # back to keyboard mode
+  build/matneo-usb info                    # OS version and applets          (reads only)
+  build/matneo-usb files                   # AlphaWord's files               (reads only)
+  build/matneo-usb get 1                   # File 1 as UTF-8 on stdout       (reads only)
+  build/matneo-usb get-all backup/         # backup/alphaword-N-File N.txt   (reads only)
+  build/matneo-usb files --applet FF71     # matneo Edit's files             (reads only)
+  build/matneo-usb put 2 text.txt          # shows what would be replaced; --yes does it
+  build/matneo-usb install x.os3kapp       # checks the image, shows the plan; --yes does it
+  build/matneo-usb remove FF71             # shows what would be removed; --yes does it
+  build/matneo-usb keyboard                # back to keyboard mode
+  build/matneo-usb --emulated info         # the same against the emulated Neo
   ```
 
-  The device node needs read/write access: a udev rule such as
-  `SUBSYSTEMS=="usb", ATTRS{idVendor}=="081e", MODE="0660", GROUP="plugdev"`
-  in `/etc/udev/rules.d/50-alphasmart.rules` (the tool prints this when access
-  is denied). å, ä and ö are converted to and from the Neo's character set
-  (Windows-1252 in the upper half).
+  Safety:
+  - Without `--yes`, `put`, `install` and `remove` connect, print what they would do,
+    and change nothing.
+  - `put` reads the file back and compares it.
+  - `install` refuses an image without the `C0FFEEAD` header, with a header size that
+    differs from the file size, without the `CAFEFEED` footer, with ID `0000`, or larger
+    than 512 KiB. It also refuses an applet whose ID is already installed, unless
+    `--replace` is given (then it removes the old one first). Afterwards it checks that
+    the applet is listed.
+  - `remove` refuses ID `0000` (System) and IDs that are not installed, and warns about
+    AlphaWord (`A000`).
+  - After any command on a Neo that was in keyboard mode, the tool sends it back to
+    keyboard mode (restart, as neotools does).
+
+  What the usbfs side does, and what is verified:
+
+  | Step | What `usbfs_transport.cpp` does | Verified by |
+  |---|---|---|
+  | find | `/sys/bus/usb/devices`, vendor `081E`; refuses more than one device | — |
+  | start-up window | waits 4 s before switching: the OS drops a direct session opened in its first ~3 s after enumeration | emulator ([usb.md](usb.md)) |
+  | switch | detaches the kernel's usbhid driver from interfaces 0 and 1, `SET_CONFIGURATION 1`, five `SET_REPORT` (bmRequestType `0x20`, wValue `0200`, wIndex 1, data `E0`..`E4`) | neotools does exactly this on real Neos; the emulated OS accepts `0x20` and `0x21` |
+  | re-enumeration | waits up to 4 s for `BD01` (about 2.6 s on a real Neo); repeats the switch once, as neotools does | neotools' notes |
+  | permissions | retries `open` for 3 s on `EACCES` while udev sets up the new node | — |
+  | transfers | bulk OUT and IN in 8-byte transfers, a short packet ends a read | neotools; the emulated OS accepts 8- and 64-byte packets |
+  | timeouts | 2 s per reply, longer for applet program (10 s) and finalize (30 s) | emulator only |
+
+  The device nodes need read/write access for **both** product IDs, because the Neo
+  re-enumerates (from BD04 to BD01). Use a udev rule in
+  `/etc/udev/rules.d/50-alphasmart.rules`; the tool prints this when access is denied:
+
+  ```text
+  SUBSYSTEMS=="usb", ATTRS{idVendor}=="081e", ATTRS{idProduct}=="bd01", MODE="0660", GROUP="plugdev"
+  SUBSYSTEMS=="usb", ATTRS{idVendor}=="081e", ATTRS{idProduct}=="bd04", MODE="0660", GROUP="plugdev"
+  ```
+
+  å, ä and ö are converted to and from the Neo's character set (Windows-1252 in the
+  upper half).
+
+## First time on real hardware
+
+A checklist for the first `matneo-usb` session with a real Neo:
+
+1. **Back up first, with a tool known to work.** Run `neotools files read-all --path DIR`
+   (or NEO Manager), so you have a copy that does not depend on `matneo-usb`.
+2. Add the udev rule above. Plug in the Neo, wait until it shows "Attached to …",
+   then wait 5 more seconds.
+3. Start with the commands that only read: `info`, then `files`, then
+   `get-all backup-matneo/`. Compare the result with the neotools backup.
+4. If a command hangs or fails: unplug the Neo, plug it in, wait 5 s, and try again. A
+   Neo left in direct mode ("Connected to NEO Manager") goes back to keyboard mode when
+   unplugged, or with `matneo-usb keyboard`.
+5. Only then try writing: `put` on an unused file (run it without `--yes` first), and
+   read it back with `get`.
+6. `install` and `remove` change the flash. The Neo's OS programs it itself and never
+   erases a block ([usb.md](usb.md#what-the-os-does-on-the-flash)). Try them last, with
+   our own applet (`build/editor.os3kapp`), whose files do not matter.
+7. If the Neo does not start any more:
+   - Hold right Shift + Backspace while switching on, press Y and enter the password
+     "tommy". This is the factory reset from the fonts' `readme.pdf`; it erases the files.
+   - Or use the Small ROM updater, which survives a broken OS or applet area: hold
+     **right Shift + `,` + `.` + `/`** while switching on, enter the password **ernie**, and
+     the Neo waits for a USB connection. NEO Manager can then reinstall the OS and the
+     applets. The Small ROM (1.05, the first flash block) is never written by any of these
+     commands. The chord comes from the Small ROM's scan bytes `6E 60 62 73`
+     ([hardware.md](hardware.md#reset-and-boot)). It works in the emulator (ctest
+     `small_rom_updater`: "Small ROM Updater: Waiting for USB or AlphaHub connection.") but
+     has not been tried on a real Neo.
+   - Send an issue with the exact output of the failing command.

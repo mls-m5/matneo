@@ -9,6 +9,7 @@
 #include <fstream>
 #include <linux/usbdevice_fs.h>
 #include <optional>
+#include <vector>
 #include <sys/ioctl.h>
 #include <thread>
 #include <unistd.h>
@@ -35,34 +36,51 @@ unsigned readDecimalFile(const std::filesystem::path &path) {
     return value;
 }
 
-// /dev/bus/usb path of the first Neo with this product ID.
-std::optional<std::string> findDevice(unsigned productId) {
+// /dev/bus/usb paths of the Neos with this product ID (0 = any).
+std::vector<std::string> findDevices(unsigned productId) {
+    std::vector<std::string> paths;
     std::error_code error;
     for (const auto &entry : std::filesystem::directory_iterator{"/sys/bus/usb/devices", error}) {
         const auto dir = entry.path();
         if (!std::filesystem::exists(dir / "idVendor")) continue;
-        if (readHexFile(dir / "idVendor") != vendorId || readHexFile(dir / "idProduct") != productId) continue;
+        if (readHexFile(dir / "idVendor") != vendorId) continue;
+        if (productId && readHexFile(dir / "idProduct") != productId) continue;
         char path[64];
         std::snprintf(path, sizeof path, "/dev/bus/usb/%03u/%03u", readDecimalFile(dir / "busnum"),
                       readDecimalFile(dir / "devnum"));
-        return std::string{path};
+        paths.emplace_back(path);
     }
-    return std::nullopt;
+    return paths;
 }
 
-int openDevice(const std::string &path) {
-    const int fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
-    if (fd < 0) {
-        if (errno == EACCES) {
-            throw NeoProtocolError{
-                "no permission for " + path +
-                ". Add a udev rule, for example /etc/udev/rules.d/50-alphasmart.rules with\n"
-                "  SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"081e\", MODE=\"0660\", GROUP=\"plugdev\"\n"
-                "and make sure you are in the plugdev group (then unplug and plug the Neo)."};
+std::optional<std::string> findDevice(unsigned productId) {
+    auto paths = findDevices(productId);
+    if (paths.empty()) return std::nullopt;
+    return paths.front();
+}
+
+const char *const udevHelp =
+    "Add a udev rule for both of the Neo's identities (keyboard mode BD04, direct mode BD01),\n"
+    "for example /etc/udev/rules.d/50-alphasmart.rules with\n"
+    "  SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"081e\", ATTRS{idProduct}==\"bd01\", MODE=\"0660\", GROUP=\"plugdev\"\n"
+    "  SUBSYSTEMS==\"usb\", ATTRS{idVendor}==\"081e\", ATTRS{idProduct}==\"bd04\", MODE=\"0660\", GROUP=\"plugdev\"\n"
+    "(or TAG+=\"uaccess\" instead of MODE and GROUP on systemd desktops), make sure you are in the\n"
+    "plugdev group, run 'sudo udevadm control --reload', then unplug and plug the Neo.";
+
+// Opens a device node. Right after a re-enumeration udev may not have set the
+// permissions yet, so EACCES is retried for up to `patience`.
+int openDevice(const std::string &path, std::chrono::milliseconds patience = std::chrono::milliseconds{0}) {
+    const auto deadline = std::chrono::steady_clock::now() + patience;
+    for (;;) {
+        const int fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
+        if (fd >= 0) return fd;
+        if (errno == EACCES && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            continue;
         }
+        if (errno == EACCES) throw NeoProtocolError{"no permission for " + path + ". " + udevHelp};
         throw NeoProtocolError{"cannot open " + path + ": " + std::strerror(errno)};
     }
-    return fd;
 }
 
 void detachKernelDriver(int fd, unsigned interface) {
@@ -76,9 +94,12 @@ void detachKernelDriver(int fd, unsigned interface) {
 } // namespace
 
 UsbfsTransport::UsbfsTransport() {
+    const auto all = findDevices(0);
+    if (all.empty()) throw NeoProtocolError{"no AlphaSmart Neo found on USB (vendor 081e)"};
+    if (all.size() > 1) throw NeoProtocolError{"more than one AlphaSmart device on USB; plug in only one"};
     if (!findDevice(directProductId)) {
         const auto keyboard = findDevice(keyboardProductId);
-        if (!keyboard) throw NeoProtocolError{"no AlphaSmart Neo found on USB (vendor 081e)"};
+        if (!keyboard) throw NeoProtocolError{"the AlphaSmart device on USB is neither a Neo in keyboard nor in direct mode"};
         _wasKeyboardMode = true;
         switchToDirectMode(*keyboard);
     }
@@ -94,41 +115,59 @@ UsbfsTransport::~UsbfsTransport() {
 }
 
 void UsbfsTransport::switchToDirectMode(const std::string &path) {
-    const int fd = openDevice(path);
-    detachKernelDriver(fd, 0);
-    detachKernelDriver(fd, 1);
-    unsigned configuration = 1;
-    ::ioctl(fd, USBDEVFS_SETCONFIGURATION, &configuration);
-    // NEO Manager's switch: HID SET_REPORT (output report 0) with E0..E4 to
-    // interface 1. The Neo then re-enumerates as BD01 after about 2.6 s.
-    for (uint8_t value : {0xe0, 0xe1, 0xe2, 0xe3, 0xe4}) {
-        uint8_t data = value;
-        usbdevfs_ctrltransfer control{};
-        control.bRequestType = 0x20; // class, host to device, as in a bus trace of NEO Manager
-        control.bRequest = 9;        // SET_REPORT
-        control.wValue = 0x0200;
-        control.wIndex = 1;
-        control.wLength = 1;
-        control.timeout = 1000;
-        control.data = &data;
-        ::ioctl(fd, USBDEVFS_CONTROL, &control);
-    }
-    ::close(fd);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
-    while (std::chrono::steady_clock::now() < deadline) {
-        if (findDevice(directProductId)) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(300)); // let udev set the permissions
-            return;
+    // The OS ignores direct mode for its first seconds after being plugged in:
+    // its USB keyboard loop has a start-up phase (about 3 s, $41D34E in OS 3.14)
+    // that drops a direct session when it ends (found in the emulator,
+    // docs/usb.md). We cannot tell how long ago the Neo was plugged in, so wait.
+    std::fprintf(stderr, "Neo in keyboard mode; switching to direct mode (about 8 s)\n");
+    std::this_thread::sleep_for(std::chrono::seconds(4));
+    // The same steps as neotools (device.py), which works on real Neos:
+    // detach the kernel's usbhid driver, SET_CONFIGURATION, then NEO Manager's
+    // five SET_REPORT requests (output report 0, one byte E0..E4, wIndex 1).
+    // bmRequestType 0x20 (class, recipient device) as in neotools' bus trace;
+    // the emulated OS accepts 0x20 and 0x21 alike. The Neo re-enumerates as
+    // BD01 after about 2.6 s; neotools retries the switch once after 4 s.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        const int fd = openDevice(path);
+        detachKernelDriver(fd, 0);
+        detachKernelDriver(fd, 1);
+        unsigned configuration = 1;
+        ::ioctl(fd, USBDEVFS_SETCONFIGURATION, &configuration); // EBUSY if a driver still holds an interface
+        int sent = 0;
+        int lastError = 0;
+        for (uint8_t value : {0xe0, 0xe1, 0xe2, 0xe3, 0xe4}) {
+            uint8_t data = value;
+            usbdevfs_ctrltransfer control{};
+            control.bRequestType = 0x20;
+            control.bRequest = 9; // SET_REPORT
+            control.wValue = 0x0200;
+            control.wIndex = 1;
+            control.wLength = 1;
+            control.timeout = 1000;
+            control.data = &data;
+            if (::ioctl(fd, USBDEVFS_CONTROL, &control) >= 0) ++sent;
+            else lastError = errno;
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        ::close(fd);
+        if (sent == 0) {
+            // The device may have gone already (the last request can race its disconnect).
+            if (!findDevice(keyboardProductId) && findDevice(directProductId)) return;
+            throw NeoProtocolError{std::string{"the Neo refused the switch to direct mode: "} + std::strerror(lastError)};
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (findDevice(directProductId)) return; // openDirectMode waits for udev's permissions
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        if (!findDevice(keyboardProductId)) break; // gone, but not back as BD01
     }
-    throw NeoProtocolError{"the Neo did not switch to direct mode (try again, or unplug and plug it)"};
+    throw NeoProtocolError{"the Neo did not switch to direct mode (unplug it, plug it in, wait 5 s and try again)"};
 }
 
 void UsbfsTransport::openDirectMode() {
     const auto path = findDevice(directProductId);
     if (!path) throw NeoProtocolError{"the Neo disappeared from USB"};
-    _fd = openDevice(*path);
+    _fd = openDevice(*path, std::chrono::milliseconds{3000});
 
     // The usbfs file starts with the device descriptor and the configuration
     // descriptors; take the first bulk IN and OUT endpoints of interface 0.
@@ -151,6 +190,9 @@ void UsbfsTransport::openDirectMode() {
     }
 }
 
+// Bulk transfers of at most 8 bytes each way, as neotools does on real Neos.
+// (The emulated OS also takes a 1 KiB block in 64-byte packets, as NEO
+// Manager is said to send it; 8 bytes is the proven choice here.)
 void UsbfsTransport::send(std::span<const uint8_t> data) {
     for (size_t offset = 0; offset < data.size(); offset += 8) {
         uint8_t packet[8];

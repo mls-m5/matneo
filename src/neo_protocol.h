@@ -87,9 +87,8 @@ public:
     // Installs a SmartApplet image (.os3kapp) as NEO Manager does; the OS
     // erases and programs the flash itself (docs/usb.md). Throws on any error.
     void installApplet(std::span<const uint8_t> image);
-    // Command 0x05: removes an applet. The argument is the OS's internal applet
-    // slot, not the applet ID (see docs/usb.md); experimental.
-    void removeApplet(uint16_t slot);
+    // Command 0x05: removes the applet with this ID (OS 3.14; docs/usb.md).
+    void removeApplet(uint16_t appletId);
     // Back to keyboard mode.
     void restart();
 
