@@ -100,7 +100,7 @@
   const css = `
 .nk-keyboard { container-type: inline-size; box-sizing: border-box; width: 100%; padding: 0.6em;
   background: #1b1c1d; border-radius: 0.6em; user-select: none; -webkit-user-select: none;
-  -webkit-touch-callout: none; touch-action: none; font: 600 clamp(6px, 1.55cqw, 13px)/1.1 system-ui, sans-serif; }
+  -webkit-touch-callout: none; touch-action: none; font: 600 clamp(5px, 1.55cqw, 13px)/1.1 system-ui, sans-serif; }
 .nk-row { display: grid; gap: 0.35em; margin-bottom: 0.35em; }
 .nk-row:last-child { margin-bottom: 0; }
 .nk-row-fn { font-size: 0.82em; }
@@ -111,7 +111,10 @@
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), 0 0.15em 0 #0c0d0e, 0 0.2em 0.3em rgba(0,0,0,0.45);
   transition: transform 40ms, box-shadow 40ms; -webkit-tap-highlight-color: transparent; }
 .nk-row-fn .nk-key { height: 3.2em; }
-.nk-key span { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.nk-key span { display: block; max-width: 100%; white-space: normal; overflow-wrap: normal; word-break: keep-all;
+  hyphens: none; }
+.nk-key.nk-long span:not(.nk-sub) { font-size: 0.8em; letter-spacing: -0.02em; }
+.nk-row-fn .nk-key.nk-long span:not(.nk-sub) { font-size: 0.72em; }
 .nk-sub { font-size: 0.75em; font-weight: 400; color: #8d9196; margin-top: 0.15em; }
 .nk-shift { font-size: 0.85em; color: #9da1a6; }
 .nk-mod.nk-latched { color: var(--accent, #6fb3ff); box-shadow: inset 0 0 0 1px var(--accent, #6fb3ff),
@@ -139,7 +142,9 @@
         const key = document.createElement('button');
         key.type = 'button';
         key.tabIndex = -1;
-        key.className = 'nk-key' + (MODIFIERS.has(usage) ? ' nk-mod' : '');
+        // Legends never break inside a word; long ones get a smaller font instead.
+        const long = label && label.split(' ').some((word) => word.length > 5);
+        key.className = 'nk-key' + (MODIFIERS.has(usage) ? ' nk-mod' : '') + (long ? ' nk-long' : '');
         key.dataset.usage = usage;
         key.dataset.label = label === null ? '' : label;
         key.dataset.sub = sub || '';

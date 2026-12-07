@@ -255,6 +255,14 @@ if(EMSCRIPTEN)
             --seconds 16 --press 2:Y --press 3:Enter --type "12:hej matneo"
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/boot-alphaword.png")
         set_tests_properties(wasm_boot_alphaword PROPERTIES SKIP_RETURN_CODE 77)
+        # The page in headless Chrome (test/web/page_test.mjs): only when the environment
+        # at configure time has the browser (source /pis/tools/chrome/env.sh) and the dumps.
+        if(DEFINED ENV{MATNEO_CHROME} AND MATNEO_DUMP_DIR)
+            add_test(NAME web_page COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/web/page_test.mjs"
+                "${site_dir}" "${MATNEO_DUMP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+            set_tests_properties(web_page PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 ENVIRONMENT
+                "MATNEO_CHROME=$ENV{MATNEO_CHROME};LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH};NODE_PATH=$ENV{NODE_PATH};FONTCONFIG_FILE=$ENV{FONTCONFIG_FILE}")
+        endif()
     endif()
 endif()
 
