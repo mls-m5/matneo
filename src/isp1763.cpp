@@ -9,9 +9,6 @@ namespace {
 constexpr uint16_t modeVbusStat = 0x0100;
 constexpr uint16_t modeGlobalInterrupt = 0x0008;
 constexpr uint16_t modeSoftReset = 0x0010;
-// SW Reset (B8h): RESET_HC and RESET_ALL clear themselves; RESET_ATX (bit 3)
-// is written 1 then 0 by the software (datasheet table 49).
-constexpr uint16_t swResetSelfClearing = 0x0003;
 constexpr uint16_t addressEnable = 0x0080;
 constexpr uint8_t ctrlStall = 0x01;
 constexpr uint8_t ctrlStatus = 0x02;
@@ -188,6 +185,13 @@ void Isp1763::write16(uint32_t offset, uint16_t value) {
     case OtgControlClear:
         _otgControl = static_cast<uint16_t>(_otgControl & ~value);
         return;
+    case SwReset:
+        // RESET_ALL (bit 0) and RESET_HC (bit 1) finish at once and read back 0;
+        // the OS's print path polls bit 0 and fails with "Usb1763.c, 2134" when it
+        // stays set. RESET_ATX (bit 3) is written 1, then 0. INTF_MODE (7..6) is
+        // read only. The host controller itself is not modelled.
+        setReg(SwReset, static_cast<uint16_t>(value & 0x0008));
+        return;
     case Mode:
         if (value & modeSoftReset) {
             const bool vbus = _vbus;
@@ -195,12 +199,6 @@ void Isp1763::write16(uint32_t offset, uint16_t value) {
             _vbus = vbus;
         }
         setReg(Mode, static_cast<uint16_t>(value & ~modeSoftReset));
-        return;
-    case SwReset:
-        // The OS writes RESET_ALL, then RESET_HC, and polls each until it reads
-        // 0 (Usb1763.c assertion 2134 after 100 reads; Print, F9). The host
-        // controller registers are not modelled, so there is nothing to reset.
-        setReg(SwReset, static_cast<uint16_t>(value & ~swResetSelfClearing));
         return;
     case DataPort: {
         Buffer &buffer = indexedBuffer();
