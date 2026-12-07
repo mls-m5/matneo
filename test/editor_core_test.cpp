@@ -363,4 +363,78 @@ TEST_CASE("layoutKeysFor: characters to key events for the computer's layout") {
     }
 }
 
+TEST_CASE("Swedish Dvorak matches the owner's UK remap scheme key by key") {
+    // remap-scheme-uk-sv-dvorak.md: on the UK Neo with the OS's Dvorak, the keys
+    // that gave ' , . show å ä ö, the ISO key <, Z ., the # key ' and *.
+    const auto c = [](uint16_t event) { return int{layoutCharacter(LAYOUT_SWEDISH_DVORAK, event)}; };
+    EXPECT_EQ(c(0x22), 0xe5);                      // Q -> å
+    EXPECT_EQ(c(0x21), 0xe4);                      // W -> ä
+    EXPECT_EQ(c(0x20), 0xf6);                      // E -> ö
+    EXPECT_EQ(c(0x20 | NEO_MOD_LEFT_SHIFT), 0xd6); // Ö
+    EXPECT_EQ(c(0x1A), '<');                       // ISO key
+    EXPECT_EQ(c(0x1A | NEO_MOD_LEFT_SHIFT), '>');
+    EXPECT_EQ(c(0x43), '.');                       // Z
+    EXPECT_EQ(c(0x15), '\'');                      // # key
+    EXPECT_EQ(c(0x15 | NEO_MOD_LEFT_SHIFT), '*');
+    EXPECT_EQ(c(0x28), '+');                       // key right of 0
+    EXPECT_EQ(c(0x28 | NEO_MOD_LEFT_SHIFT), '?');
+    EXPECT_EQ(c(0x02), ',');                       // key right of P
+    EXPECT_EQ(c(0x02 | NEO_MOD_LEFT_SHIFT), ';');
+    EXPECT_EQ(c(0x18), 'a');                       // home row a o e u i d h t n s -
+    EXPECT_EQ(c(0x17), 'o');
+    EXPECT_EQ(c(0x14), 's');
+    EXPECT_EQ(c(0x0B), '-');
+    EXPECT_EQ(c(0x38 | NEO_MOD_LEFT_SHIFT), '!'); // number row as Swedish
+    EXPECT_EQ(c(0x37 | NEO_MOD_OPTION), '@');
+}
+
+TEST_CASE("Svorak: å , . on Q W E, ö on the ISO key, ä left of Q's row") {
+    const auto c = [](uint16_t event) { return int{layoutCharacter(LAYOUT_SVORAK, event)}; };
+    EXPECT_EQ(c(0x22), 0xe5);
+    EXPECT_EQ(c(0x21), ',');
+    EXPECT_EQ(c(0x20), '.');
+    EXPECT_EQ(c(0x1A), 0xf6);
+    EXPECT_EQ(c(0x43), 0xe4);
+    EXPECT_EQ(c(0x15), '<');
+    EXPECT_EQ(c(0x02), '\'');
+    EXPECT_EQ(c(0x02 | NEO_MOD_LEFT_SHIFT), '*');
+    EXPECT_EQ(layoutNext(LAYOUT_US), LAYOUT_SWEDISH);
+    EXPECT_EQ(layoutNext(LAYOUT_SVORAK), LAYOUT_US);
+}
+
+TEST_CASE("every layout: every key types a character that Send types back the same way") {
+    const uint16_t modifiers[] = {0, NEO_MOD_LEFT_SHIFT, NEO_MOD_OPTION};
+    for (int layout = 0; layout < LAYOUT_COUNT; ++layout) {
+        const auto l = static_cast<KeyboardLayout>(layout);
+        int typed = 0;
+        // Key -> character -> keys -> the same character.
+        for (int key = 0; key < 0x50; ++key) {
+            for (const uint16_t modifier : modifiers) {
+                const uint8_t ch = layoutCharacter(l, static_cast<uint16_t>(key | modifier));
+                if (!ch) continue;
+                ++typed;
+                uint16_t keys[4];
+                const int n = layoutKeysFor(l, ch, keys);
+                EXPECT_TRUE(n >= 1);
+                if (n >= 1) EXPECT_EQ(int{layoutCharacter(l, keys[0])}, int{ch}); // dead keys: then Space
+            }
+        }
+        EXPECT_TRUE(typed >= 90);
+        // Character -> keys -> character, for every Latin-1 character the layout can send.
+        for (int ch = 0x20; ch < 0x100; ++ch) {
+            uint16_t keys[4];
+            const int n = layoutKeysFor(l, static_cast<uint8_t>(ch), keys);
+            if (n == 1) EXPECT_EQ(int{layoutCharacter(l, keys[0])}, ch);
+            if (n == 2) EXPECT_TRUE(layoutCharacter(l, keys[0]) != 0 && layoutCharacter(l, keys[1]) != 0);
+        }
+        // Every Swedish-family layout sends å ä ö Å Ä Ö with one key.
+        if (l != LAYOUT_US) {
+            for (const int ch : {0xe5, 0xe4, 0xf6, 0xc5, 0xc4, 0xd6}) {
+                uint16_t keys[4];
+                EXPECT_EQ(layoutKeysFor(l, static_cast<uint8_t>(ch), keys), 1);
+            }
+        }
+    }
+}
+
 TEST_SUIT_END

@@ -40,29 +40,99 @@ static const KeyCharacters keys[] = {
     {0x40, '\r', '\r', '\r', '\r', 0},
 };
 
-static const char *const names[LAYOUT_COUNT] = {"US", "Swedish"};
+/* The Swedish Dvorak layouts, as keys that differ from the Swedish one (the
+ * number row, ´ ` and ¨ ^ ~ stay: X11 includes se(basic) in both). From
+ * /usr/share/X11/xkb/symbols/se, by key position: xkb AD01..AD12 are the
+ * keys Q..], AC01..AC11 A..', AB01..AB10 Z../, BKSL the key left of Enter
+ * (UK #) and LSGT the ISO key right of left Shift (UK \). AltGr symbols that
+ * are not in Latin-1 are left out. */
+typedef struct KeyOverride {
+    uint8_t key, normal, shift, option;
+} KeyOverride;
+
+static const KeyOverride swedishDvorak[] = {
+    {0x22, 0xE5, 0xC5, '\\'}, {0x21, 0xE4, 0xC4, '{'}, {0x20, 0xF6, 0xD6, '}'}, {0x23, 'p', 'P', 0xFE},
+    {0x07, 'y', 'Y', 0},     {0x09, 'f', 'F', 0},     {0x24, 'g', 'G', 0},     {0x1C, 'c', 'C', 0xA9},
+    {0x1D, 'r', 'R', 0xAE},  {0x1E, 'l', 'L', 0},     {0x02, ',', ';', 0},     {0x18, 'a', 'A', 0xE6},
+    {0x17, 'o', 'O', 0},     {0x16, 'e', 'E', 0x80},  {0x19, 'u', 'U', 0},     {0x10, 'i', 'I', 0},
+    {0x11, 'd', 'D', 0xF0},  {0x1B, 'h', 'H', 0},     {0x12, 't', 'T', 0},     {0x13, 'n', 'N', 0},
+    {0x14, 's', 'S', 0xDF},  {0x0B, '-', '_', 0},     {0x43, '.', ':', 0xB7},  {0x42, 'q', 'Q', '@'},
+    {0x41, 'j', 'J', 0},     {0x44, 'k', 'K', 0},     {0x4E, 'x', 'X', 0xBB},  {0x4F, 'b', 'B', 0},
+    {0x46, 'm', 'M', 0xB5},  {0x3B, 'w', 'W', 0},     {0x3D, 'v', 'V', 0},     {0x47, 'z', 'Z', 0xAB},
+};
+
+static const KeyOverride svorak[] = {
+    {0x22, 0xE5, 0xC5, '{'}, {0x21, ',', ';', '['},   {0x20, '.', ':', ']'},   {0x23, 'p', 'P', '}'},
+    {0x07, 'y', 'Y', 0},     {0x09, 'f', 'F', 0},     {0x24, 'g', 'G', 0},     {0x1C, 'c', 'C', 0},
+    {0x1D, 'r', 'R', 0},     {0x1E, 'l', 'L', 0},     {0x02, '\'', '*', 0},    {0x18, 'a', 'A', 0},
+    {0x17, 'o', 'O', '('},   {0x16, 'e', 'E', ')'},   {0x19, 'u', 'U', 0},     {0x10, 'i', 'I', 0},
+    {0x11, 'd', 'D', 0},     {0x1B, 'h', 'H', 0},     {0x12, 't', 'T', 0},     {0x13, 'n', 'N', 0},
+    {0x14, 's', 'S', 0xDF},  {0x0B, '-', '_', 0},     {0x15, '<', '>', '|'},   {0x1A, 0xF6, 0xD6, 0},
+    {0x43, 0xE4, 0xC4, 0},   {0x42, 'q', 'Q', 0},     {0x41, 'j', 'J', 0},     {0x44, 'k', 'K', 0},
+    {0x4E, 'x', 'X', 0},     {0x4F, 'b', 'B', 0},     {0x46, 'm', 'M', 0},     {0x3B, 'w', 'W', 0},
+    {0x3D, 'v', 'V', 0},     {0x47, 'z', 'Z', 0},
+};
+
+static const char *const names[LAYOUT_COUNT] = {"US", "Swedish", "Sv Dvorak", "Svorak"};
 
 const char *layoutName(KeyboardLayout layout) {
     return (unsigned)layout < LAYOUT_COUNT ? names[layout] : "?";
+}
+
+KeyboardLayout layoutNext(KeyboardLayout layout) {
+    return (KeyboardLayout)(((unsigned)layout + 1) % LAYOUT_COUNT);
+}
+
+static int isSwedishFamily(KeyboardLayout layout) {
+    return layout == LAYOUT_SWEDISH || layout == LAYOUT_SWEDISH_DVORAK || layout == LAYOUT_SVORAK;
+}
+
+/* The characters of `entry`'s key on `layout`: normal, Shift, Option/AltGr. */
+static void keyCharacters(KeyboardLayout layout, const KeyCharacters *entry, uint8_t out[3]) {
+    if (!isSwedishFamily(layout)) {
+        out[0] = (uint8_t)entry->us;
+        out[1] = (uint8_t)entry->usShift;
+        out[2] = 0;
+        return;
+    }
+    out[0] = entry->swedish;
+    out[1] = entry->swedishShift;
+    out[2] = entry->swedishOption;
+    const KeyOverride *table = 0;
+    unsigned count = 0;
+    if (layout == LAYOUT_SWEDISH_DVORAK) {
+        table = swedishDvorak;
+        count = sizeof swedishDvorak / sizeof swedishDvorak[0];
+    }
+    else if (layout == LAYOUT_SVORAK) {
+        table = svorak;
+        count = sizeof svorak / sizeof svorak[0];
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        if (table[i].key != entry->key) continue;
+        out[0] = table[i].normal;
+        out[1] = table[i].shift;
+        out[2] = table[i].option;
+        return;
+    }
 }
 
 static int isLetter(uint8_t c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0xC0;
 }
 
-/* A key that types `c` without dead-key handling, or 0. */
-static uint16_t directKey(KeyboardLayout layout, uint8_t c) {
+/* The key event that types `c` without dead-key handling, in *event. Returns
+ * 0 when no key types it (the key ] has the logical code 0, so the event
+ * itself cannot say "none"). */
+static int directKey(KeyboardLayout layout, uint8_t c, uint16_t *event) {
     for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
-        const KeyCharacters *entry = &keys[i];
-        if (layout == LAYOUT_SWEDISH) {
-            if (entry->swedish == c) return entry->key;
-            if (entry->swedishShift == c) return (uint16_t)(entry->key | NEO_MOD_LEFT_SHIFT);
-            if (entry->swedishOption && entry->swedishOption == c) return (uint16_t)(entry->key | NEO_MOD_OPTION);
-        }
-        else {
-            if ((uint8_t)entry->us == c) return entry->key;
-            if ((uint8_t)entry->usShift == c) return (uint16_t)(entry->key | NEO_MOD_LEFT_SHIFT);
-        }
+        uint8_t chars[3];
+        keyCharacters(layout, &keys[i], chars);
+        if (chars[0] == c) *event = keys[i].key;
+        else if (chars[1] == c) *event = (uint16_t)(keys[i].key | NEO_MOD_LEFT_SHIFT);
+        else if (chars[2] && chars[2] == c) *event = (uint16_t)(keys[i].key | NEO_MOD_OPTION);
+        else continue;
+        return 1;
     }
     return 0;
 }
@@ -92,21 +162,19 @@ int layoutKeysFor(KeyboardLayout layout, uint8_t c, uint16_t events[4]) {
         events[0] = NEO_KEY_ENTER;
         return 1;
     }
-    if (layout == LAYOUT_SWEDISH) {
+    if (isSwedishFamily(layout)) {
         if (isSwedishDeadKey(c)) {
-            events[0] = directKey(layout, c);
             events[1] = NEO_KEY_SPACE;
-            return events[0] ? 2 : 0;
+            return directKey(layout, c, &events[0]) ? 2 : 0;
         }
         for (unsigned i = 0; i < sizeof composed / sizeof composed[0]; ++i) {
             if (composed[i].letter != c) continue;
-            events[0] = directKey(layout, composed[i].dead);
-            events[1] = directKey(layout, composed[i].base);
-            return events[0] && events[1] ? 2 : 0;
+            return directKey(layout, composed[i].dead, &events[0]) && directKey(layout, composed[i].base, &events[1])
+                       ? 2
+                       : 0;
         }
     }
-    events[0] = directKey(layout, c);
-    return events[0] ? 1 : 0;
+    return directKey(layout, c, &events[0]) ? 1 : 0;
 }
 
 uint32_t layoutTypeKeys(KeyboardLayout layout, const char *text, uint32_t length, uint32_t *position, uint8_t *out,
@@ -150,17 +218,13 @@ uint8_t layoutCharacter(KeyboardLayout layout, uint16_t keyEvent) {
     int shift = (keyEvent & NEO_MOD_SHIFT) != 0;
     const int option = (keyEvent & NEO_MOD_OPTION) != 0;
     for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
-        const KeyCharacters *entry = &keys[i];
-        if (entry->key != key) continue;
-        const uint8_t normal = layout == LAYOUT_SWEDISH ? entry->swedish : (uint8_t)entry->us;
+        if (keys[i].key != key) continue;
+        uint8_t chars[3];
+        keyCharacters(layout, &keys[i], chars);
         /* Caps Lock shifts letters only. */
-        if ((keyEvent & NEO_MOD_CAPS_LOCK) && isLetter(normal)) shift = !shift;
-        if (layout == LAYOUT_SWEDISH) {
-            if (option) return entry->swedishOption;
-            return shift ? entry->swedishShift : entry->swedish;
-        }
-        if (option) return 0;
-        return (uint8_t)(shift ? entry->usShift : entry->us);
+        if ((keyEvent & NEO_MOD_CAPS_LOCK) && isLetter(chars[0])) shift = !shift;
+        if (option) return chars[2];
+        return shift ? chars[1] : chars[0];
     }
     return 0;
 }

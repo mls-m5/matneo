@@ -32,8 +32,8 @@ changes), the layout and the text length.
 | Find (F11) | type the search text on the status row; Enter finds the next place (wraps), again for the next; Esc or Find ends |
 | Cmd-I | word and character count on the status row |
 | File 1 - File 8 | save the file and open another |
-| Cmd-L | switch the layout between Swedish and US |
-| Cmd-K | the computer's layout for Send over USB: Swedish or US |
+| Cmd-L | next typing layout: US, Swedish, Sv Dvorak, Svorak (shown on the status row) |
+| Cmd-K | next layout of the computer for Send over USB, same four |
 | Send | with the USB cable in: type the open file into the computer |
 | Esc | save and leave (to the applet menu) |
 | Applets | the applet menu (handled by the OS) |
@@ -41,7 +41,9 @@ changes), the layout and the text length.
 The layouts follow the key positions. Swedish puts å, ö and ä where a
 Swedish keyboard has them: `[` (right of P) = å, `;` (right of L) = ö,
 `'` = ä (shifted: Å, Ö, Ä); Option works as AltGr (`@ £ $ { [ ] } \ | ~`).
-The default is Swedish.
+The default is Swedish. "Sv Dvorak" (Swedish Dvorak, å ä ö on Q W E) and
+"Svorak" are the two Swedish Dvorak layouts of X11; see
+[swedish.md](swedish.md#4-swedish-dvorak-in-matneo-edit).
 
 These layouts only apply inside our own applets. The firmware's global
 layout setting (used by AlphaWord) has exactly four hard-coded states
@@ -101,7 +103,8 @@ With the USB cable in, the Neo is the computer's keyboard (keyboard mode,
 [usb-transfer.md](usb-transfer.md)). The stock Send types a file as key
 presses on a US keyboard, which goes wrong when the computer uses another
 layout. matneo Edit's Send types for the computer's layout instead (Cmd-K
-chooses it, the status row shows "USB PC:Swedish"):
+chooses it, the status row shows "USB PC:Swedish"; US, Swedish, Sv Dvorak and
+Svorak):
 
 - `layoutKeysFor` (keyboard_layout.c) turns each character into the key
   events that type it on that layout: `ö` is the key right of L, `@` is AltGr
@@ -206,7 +209,10 @@ applet (`$417B50`). The Applets key never reaches the applet.
 - `applet_editor_send_swedish`: types "smörgås @ 1+1=2", plugs the USB cable
   in and presses Send; `tools/hid_decode.py` decodes the keyboard reports as a
   Swedish Windows computer and must get the same text.
-- `applet_editor_send_us`: the same after Cmd-K (US computer): "smrgs @ 1+1=2"
+- `applet_editor_dvorak`: Cmd-L to Sv Dvorak, "Öl och ägg på ön." typed by key
+  position, Cmd-K to a Swedish Dvorak computer, Send; decoded as Swedish Dvorak it is the
+  same text (`test/expected/editor-dvorak.png`).
+- `applet_editor_send_us`: the same as `applet_editor_send_swedish` after Cmd-K three times (US computer): "smrgs @ 1+1=2"
   (a US layout has no å or ö).
 - `applet_editor_reboot`: starts from that state (`--load-state`, a reset
   with the RAM kept), opens the editor and presses File 1: "ett" comes from
