@@ -4,6 +4,7 @@
  * The portable editing logic is in editor_core.c and the keyboard layouts in
  * keyboard_layout.c (both tested on the host). */
 #include "editor_core.h"
+#include "font_view.h"
 #include "keyboard_layout.h"
 
 #include <neo/applet.h>
@@ -15,8 +16,12 @@ enum {
     /* The system font has 42 columns x 4 rows; writing the 42nd column moves
      * the OS cursor on (after the last row to row 1), so 41 are used. */
     screenColumns = 41,
-    textRows = 3,       /* the fourth row is the status row */
-    statusRow = 4,
+    systemRows = 4,
+    statusLength = 63,  /* characters of the status row before it is cut */
+    /* With a font applet: text from x = 2, wrapped at 260 pixels. */
+    fontMargin = 2,
+    fontLineWidth = FONT_VIEW_WIDTH - 2 * fontMargin,
+    defaultFont = 0xAF00, /* Small, always installed */
     textCapacity = 16 * 1024,
     fileCount = 8,
     editsPerSave = 64,
@@ -44,6 +49,11 @@ static int unsavedEdits = 0;
 static int fileTooLarge = 0;              /* the file is longer than the buffer: never saved */
 static const char *statusMessage = 0;     /* shown once on the status row */
 static KeyboardLayout pcLayout = LAYOUT_SWEDISH; /* the computer's layout for Send */
+static uint16_t fontId = defaultFont;     /* the chosen font applet, 0 = the system font (Cmd-F) */
+static FontView fontView;                 /* the loaded font; fontView.font 0 = the OS text calls */
+static int screenRows = systemRows;       /* rows of the screen, the status row included */
+static int statusShown = 1;               /* the status row; hidden by typing */
+static int statusPinned = 0;              /* Cmd-S: always show it */
 static int usbAttached = 0;
 static uint32_t sendPosition = 0;         /* next character Send types */
 static int sending = 0;
@@ -123,20 +133,8 @@ static int saveFile(void) {
     return 0;
 }
 
-/* One screen row: the text padded with spaces, so old characters vanish. */
-static void drawRow(void *context, int row, const char *rowText, int length) {
-    (void)context;
-    char line[screenColumns + 1];
-    int i = 0;
-    for (; i < length && i < screenColumns; ++i) line[i] = rowText[i];
-    for (; i < screenColumns; ++i) line[i] = ' ';
-    line[screenColumns] = 0;
-    SetCursor((uint32_t)row + 1, 1, NEO_CURSOR_HIDE);
-    PutStringRaw(line);
-}
-
 static int append(char *to, int at, const char *from) {
-    while (*from && at < screenColumns) to[at++] = *from++;
+    while (*from && at < statusLength) to[at++] = *from++;
     return at;
 }
 
@@ -156,24 +154,25 @@ static int appendNumber(char *to, int at, uint32_t value) {
         digits[count++] = (char)('0' + value % 10);
         value /= 10;
     } while (value);
-    while (count && at < screenColumns) to[at++] = digits[--count];
+    while (count && at < statusLength) to[at++] = digits[--count];
     return at;
 }
 
-static void drawStatus(void) {
-    char line[screenColumns + 1];
+/* The status row's text (without padding); *cursor receives the column of
+ * the Find cursor (-1 without). */
+static int statusText(char *line, int *cursor) {
     int at = 0;
+    *cursor = -1;
     if (finding) {
         at = append(line, at, "Find: ");
-        for (int i = 0; i < findLength && at < screenColumns; ++i) line[at++] = findText[i];
-        at = append(line, at, statusMessage ? "  " : "");
-        if (statusMessage) at = append(line, at, statusMessage);
+        for (int i = 0; i < findLength && at < statusLength; ++i) line[at++] = findText[i];
+        *cursor = at;
+        if (statusMessage) {
+            at = append(line, at, "  ");
+            at = append(line, at, statusMessage);
+        }
         statusMessage = 0;
-        while (at < screenColumns) line[at++] = ' ';
-        line[screenColumns] = 0;
-        SetCursor(statusRow, 1, NEO_CURSOR_HIDE);
-        PutStringRaw(line);
-        return;
+        return at;
     }
     at = append(line, at, "File ");
     at = appendNumber(line, at, (uint32_t)currentFile + 1);
@@ -192,9 +191,20 @@ static void drawStatus(void) {
         at = appendNumber(line, at, editor.length);
         at = append(line, at, " chars  Cmd-L layout");
     }
-    while (at < screenColumns) line[at++] = ' ';
+    return at;
+}
+
+/* ---------------------------------------------- the system font (OS text) */
+
+/* One screen row: the text padded with spaces, so old characters vanish. */
+static void drawSystemRow(void *context, int row, const char *rowText, int length) {
+    (void)context;
+    char line[screenColumns + 1];
+    int i = 0;
+    for (; i < length && i < screenColumns; ++i) line[i] = rowText[i];
+    for (; i < screenColumns; ++i) line[i] = ' ';
     line[screenColumns] = 0;
-    SetCursor(statusRow, 1, NEO_CURSOR_HIDE);
+    SetCursor((uint32_t)row + 1, 1, NEO_CURSOR_HIDE);
     PutStringRaw(line);
 }
 
@@ -205,12 +215,12 @@ static const uint8_t underline[6 * screenColumns] = {[0 ... 6 * screenColumns - 
 /* The selection, inverted on the drawn rows (text cells are 6 x 16 pixels,
  * column 1 at x = 12). Without RasterOp (Neo OS 3.01, slot 19 empty) it is
  * underlined instead, with DrawBitmap on the cells' bottom pixel row. */
-static void drawSelection(void) {
+static void drawSystemSelection(void) {
     uint32_t start = 0;
     uint32_t end = 0;
     if (!editorSelection(&editor, &start, &end)) return;
     uint32_t line = editor.top;
-    for (int row = 0; row < textRows && line <= editor.length; ++row) {
+    for (int row = 0; row < editor.rows && line <= editor.length; ++row) {
         const uint32_t length = editorLineLength(&editor, line);
         const uint32_t from = start > line ? start : line;
         const uint32_t to = end < line + length ? end : line + length;
@@ -223,17 +233,25 @@ static void drawSelection(void) {
     }
 }
 
-static void draw(void) {
-    /* Hide the cursor first: hiding it later would restore the old cell. */
-    SetCursorMode(NEO_CURSOR_HIDE);
-    editorScrollToCursor(&editor);
-    editorDraw(&editor, drawRow, 0);
-    drawSelection();
-    drawStatus();
-    if (finding) {
-        SetCursor(statusRow, (uint32_t)(7 + findLength), NEO_CURSOR_SHOW);
-        return;
+static void drawSystem(void) {
+    editorDraw(&editor, drawSystemRow, 0);
+    drawSystemSelection();
+    if (statusShown) {
+        char line[statusLength + 1];
+        int cursor = 0;
+        int at = statusText(line, &cursor);
+        if (at > screenColumns) at = screenColumns;
+        while (at < screenColumns) line[at++] = ' ';
+        line[screenColumns] = 0;
+        SetCursor((uint32_t)screenRows, 1, NEO_CURSOR_HIDE);
+        PutStringRaw(line);
+        if (cursor >= 0) {
+            SetCursor((uint32_t)screenRows, (uint32_t)(cursor < screenColumns ? cursor + 1 : screenColumns),
+                      NEO_CURSOR_SHOW);
+            return;
+        }
     }
+    if (finding) return;
     uint32_t start = 0;
     uint32_t end = 0;
     if (editorSelection(&editor, &start, &end)) return; /* the inverted text shows where */
@@ -241,6 +259,107 @@ static void draw(void) {
     int column = 0;
     editorCursorCell(&editor, &row, &column);
     SetCursor((uint32_t)row + 1, (uint32_t)column + 1, NEO_CURSOR_SHOW);
+}
+
+/* ------------------------------------------------------- a font applet */
+
+/* What drawFontRow marks: the cursor row and x (-1: none) and the selection. */
+static int cursorRow = -1;
+static int cursorX = 0;
+static uint32_t selectionStart = 0;
+static uint32_t selectionEnd = 0;
+
+/* A 1-pixel bar left of x (in the gap column glyphs keep on their right). */
+static void invertCursor(int x) { fontViewInvert(&fontView, x - 1, x); }
+
+static void drawFontRow(void *context, int row, const char *rowText, int length) {
+    (void)context;
+    const uint32_t line = (uint32_t)(rowText - text);
+    fontViewClear(&fontView);
+    fontViewText(&fontView, fontMargin, rowText, length);
+    const uint32_t from = selectionStart > line ? selectionStart : line;
+    const uint32_t to = selectionEnd < line + (uint32_t)length ? selectionEnd : line + (uint32_t)length;
+    if (length && from < to) {
+        fontViewInvert(&fontView, fontMargin + editorTextWidth(&editor, line, from - line),
+                       fontMargin + editorTextWidth(&editor, line, to - line));
+    }
+    if (row == cursorRow) invertCursor(cursorX);
+    fontViewFlush(&fontView, row * fontView.height, fontView.height);
+}
+
+static void drawFont(void) {
+    const int height = fontView.height;
+    selectionStart = selectionEnd = 0;
+    cursorRow = -1;
+    if (!editorSelection(&editor, &selectionStart, &selectionEnd) && !finding) {
+        int column = 0;
+        editorCursorCell(&editor, &cursorRow, &column);
+        const uint32_t line = editorLineStartOf(&editor, editor.cursor);
+        cursorX = fontMargin + editorTextWidth(&editor, line, editor.cursor - line);
+    }
+    editorDraw(&editor, drawFontRow, 0);
+    /* The rows between the text and the status row (or the screen's end). */
+    const int textEnd = editor.rows * height;
+    const int statusTop = statusShown ? FONT_VIEW_HEIGHT - height : FONT_VIEW_HEIGHT;
+    fontViewClear(&fontView);
+    for (int y = textEnd; y < statusTop; y += height) {
+        fontViewFlush(&fontView, y, statusTop - y < height ? statusTop - y : height);
+    }
+    if (!statusShown) return;
+    /* The status row: white on black at the bottom. */
+    char line[statusLength + 1];
+    int cursor = 0;
+    const int length = statusText(line, &cursor);
+    const int x = fontViewText(&fontView, fontMargin, line, cursor >= 0 ? cursor : length);
+    if (cursor >= 0) fontViewText(&fontView, x, line + cursor, length - cursor);
+    fontViewInvert(&fontView, 0, FONT_VIEW_WIDTH);
+    if (cursor >= 0) invertCursor(x);
+    fontViewFlush(&fontView, statusTop, height);
+}
+
+/* ----------------------------------------------------------------- both */
+
+/* Applies the chosen font: the line width and rows of the editor. */
+static void applyFont(void) {
+    if (fontId && fontViewLoad(&fontView, fontId)) {
+        editorSetWidths(&editor, fontView.widths, fontLineWidth);
+        screenRows = FONT_VIEW_HEIGHT / fontView.height;
+    }
+    else {
+        if (fontId) statusMessage = "Font missing: system font";
+        fontId = 0;
+        fontView.font = 0;
+        editorSetWidths(&editor, 0, screenColumns);
+        screenRows = systemRows;
+    }
+}
+
+static void draw(void) {
+    /* Hide the cursor first: hiding it later would restore the old cell. */
+    SetCursorMode(NEO_CURSOR_HIDE);
+    if (statusMessage || finding || statusPinned) statusShown = 1;
+    const int rows = screenRows - statusShown;
+    editor.rows = rows < 1 ? 1 : rows;
+    editorScrollToCursor(&editor);
+    if (fontView.font) drawFont();
+    else drawSystem();
+}
+
+/* Cmd-F: the next font applet, after the last one the system font. */
+static void nextFont(void) {
+    fontId = fontViewNext(fontId);
+    applyFont();
+    ClearScreen(); /* the system font does not cover the whole screen */
+    if (!fontId) {
+        statusMessage = "Font: System";
+        return;
+    }
+    static char message[48];
+    char name[40];
+    int at = append(message, 0, "Font: ");
+    if (fontViewName(fontId, name)) at = append(message, at, name);
+    message[at < (int)sizeof message ? at : (int)sizeof message - 1] = 0;
+    statusMessage = message;
 }
 
 /* Cut, copy and paste go through the OS clipboard, shared with AlphaWord. */
@@ -306,7 +425,18 @@ static void showCounts(void) {
 }
 
 /* Logical key codes of letters used with Cmd. */
-enum { keyA = 0x18, keyC = 0x41, keyI = 0x1C, keyK = 0x12, keyL = 0x13, keyV = 0x44, keyX = 0x42, keyZ = 0x43 };
+enum {
+    keyA = 0x18,
+    keyC = 0x41,
+    keyF = 0x19,
+    keyI = 0x1C,
+    keyK = 0x12,
+    keyL = 0x13,
+    keyS = 0x17,
+    keyV = 0x44,
+    keyX = 0x42,
+    keyZ = 0x43
+};
 
 /* Handles a key event; returns NEO_REPLY_LEAVE to leave the applet. */
 static uint32_t handleKey(uint16_t event) {
@@ -343,6 +473,13 @@ static uint32_t handleKey(uint16_t event) {
         case keyI:
             showCounts();
             break;
+        case keyF:
+            nextFont();
+            break;
+        case keyS:
+            statusPinned = !statusPinned;
+            statusMessage = statusPinned ? "Status row: always" : "Status row: hides when typing";
+            break;
         case NEO_KEY_HOME:
             if (shift) editorSelectStart(&editor);
             else editorSelectNone(&editor);
@@ -362,6 +499,7 @@ static uint32_t handleKey(uint16_t event) {
     for (int slot = 0; slot < fileCount; ++slot) {
         if (key == fileKeys[slot]) {
             if (saveFile()) loadFile(slot); /* else keep the edits, warned */
+            statusShown = 1;
             draw();
             return NEO_REPLY_NONE;
         }
@@ -390,17 +528,21 @@ static uint32_t handleKey(uint16_t event) {
         else (event & NEO_MOD_CTRL) ? editorTextEnd(&editor) : editorLineEnd(&editor);
         break;
     case NEO_KEY_BACKSPACE:
+        statusShown = statusPinned;
         word ? editorDeleteWordLeft(&editor) : editorBackspace(&editor);
         break;
     case NEO_KEY_DELETE:
+        statusShown = statusPinned;
         word ? editorDeleteWordRight(&editor) : editorDelete(&editor);
         break;
     case NEO_KEY_TAB:
+        statusShown = statusPinned;
         editorInsert(&editor, ' ');
         break;
     default: {
         const uint8_t c = layoutCharacter(layout, event);
         if (!c) return NEO_REPLY_NONE;
+        statusShown = statusPinned; /* typing gives the status row to the text */
         if (!editorInsert(&editor, (char)c)) statusMessage = "The file is full";
         break;
     }
@@ -477,7 +619,7 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
     switch (message) {
     case MSG_SETFOCUS:
         if (!started) {
-            editorInit(&editor, text, textCapacity, screenColumns, textRows);
+            editorInit(&editor, text, textCapacity, screenColumns, systemRows - 1);
             editorSetUndoBuffer(&editor, undoBuffer, sizeof undoBuffer);
             /* Create the eight files at once, as AlphaWord does, so file
              * transfer tools see them all. */
@@ -485,6 +627,9 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
             hasRasterOp = neo_syscall_available(NEO_SYSCALL_RASTER_OP);
             started = 1;
         }
+        /* The font applet again: its place in the applet table can change. */
+        applyFont();
+        statusShown = 1;
         /* Read the file again: it may have changed (NEO Manager, neotools).
          * Edits that could not be saved are kept instead (and saved now if
          * there is room again). */
@@ -507,6 +652,7 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
         *status = handleKey((uint16_t)param);
         break;
     case MSG_CHAR: /* only without release events */
+        statusShown = statusPinned;
         if (editorInsert(&editor, (char)param)) draw();
         break;
     case MSG_USB_PLUG:

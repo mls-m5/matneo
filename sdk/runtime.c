@@ -7,6 +7,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <neo/applet.h>
+#include <neo/syscalls.h>
+
 uint32_t __mulsi3(uint32_t a, uint32_t b);
 uint32_t __udivsi3(uint32_t a, uint32_t b);
 uint32_t __umodsi3(uint32_t a, uint32_t b);
@@ -124,4 +127,24 @@ int neo_syscall_available(uint32_t slot) {
     if (4 * slot > mask || (table & 1) || table < flashStart || table + mask + 4 > flashEnd) return 0;
     const uint32_t entry = ((const volatile uint32_t *)table)[slot];
     return entry != 0 && !(entry & 1) && entry >= flashStart && entry < flashEnd;
+}
+
+/* AppletGetName copies the name from the applet's header (offset 0x18) and
+ * leaves A0 on the name's end (OS 3.14 at $439B4C; betawise found the same in
+ * Neo 3.01 and 3.21). Taken back by the name's length and checked. */
+const struct NeoAppletHeader *neo_applet_header(uint32_t index) {
+    char name[40];
+    for (int i = 0; i < 40; ++i) name[i] = 0;
+    const uint32_t end = _neo_AppletGetNameEnd(index, name);
+    if (!end) return 0;
+    uint32_t length = 0;
+    while (length < 36 && name[length]) ++length;
+    const uint32_t address = end - length - 0x18;
+    if ((address & 1) || address < 0x00400000u || address >= 0x00800000u) return 0;
+    const struct NeoAppletHeader *header = (const struct NeoAppletHeader *)address;
+    if (header->signature != 0xC0FFEEADu) return 0;
+    for (uint32_t i = 0; i < length; ++i) {
+        if (header->name[i] != name[i]) return 0;
+    }
+    return header;
 }

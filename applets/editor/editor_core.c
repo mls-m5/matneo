@@ -18,6 +18,7 @@ void editorInit(Editor *editor, char *buffer, uint32_t capacity, int columns, in
     editor->cursor = 0;
     editor->top = 0;
     editor->columns = columns < 1 ? 1 : columns;
+    editor->widths = 0;
     editor->rows = rows < 1 ? 1 : rows;
     editor->wantedColumn = -1;
     editor->modified = 0;
@@ -47,10 +48,37 @@ void editorSetText(Editor *editor, const char *text, uint32_t length) {
 
 /* ------------------------------------------------------------- line layout */
 
+void editorSetWidths(Editor *editor, const uint8_t *widths, int lineWidth) {
+    editor->widths = widths;
+    editor->columns = lineWidth < 1 ? 1 : lineWidth;
+    editor->wantedColumn = -1;
+    editor->checkpointCount = 0;
+}
+
+static inline int widthOf(const uint8_t *widths, uint8_t c) {
+    if (!widths) return 1;
+    const int width = widths[c];
+    return width ? width : 1;
+}
+
+int editorCharWidth(const Editor *editor, uint8_t c) {
+    return widthOf(editor->widths, c);
+}
+
+int editorTextWidth(const Editor *editor, uint32_t from, uint32_t count) {
+    if (!editor->widths) return (int)count;
+    int width = 0;
+    for (uint32_t i = 0; i < count; ++i) width += editorCharWidth(editor, (uint8_t)editor->text[from + i]);
+    return width;
+}
+
 /* Length of the wrapped line starting at `start`. *next receives where the
- * next line starts (skipping the newline or the space the line breaks at). */
+ * next line starts (skipping the newline or the space the line breaks at).
+ * A character that does not fit in the line width starts a new line. */
 static uint32_t layoutLine(const Editor *editor, uint32_t start, uint32_t *next) {
-    const uint32_t columns = (uint32_t)editor->columns;
+    const int lineWidth = editor->columns;
+    const uint8_t *widths = editor->widths;
+    int width = 0;
     uint32_t i = start;
     uint32_t lastSpace = 0;
     int haveSpace = 0;
@@ -60,7 +88,8 @@ static uint32_t layoutLine(const Editor *editor, uint32_t start, uint32_t *next)
             *next = i + 1;
             return i - start;
         }
-        if (i - start == columns) {
+        const int charWidth = widthOf(widths, (uint8_t)c);
+        if (width + charWidth > lineWidth && i > start) {
             if (c == ' ') {
                 *next = i + 1;
                 return i - start;
@@ -76,6 +105,7 @@ static uint32_t layoutLine(const Editor *editor, uint32_t start, uint32_t *next)
             lastSpace = i;
             haveSpace = 1;
         }
+        width += charWidth;
         ++i;
     }
     *next = editor->length + 1;
@@ -102,7 +132,8 @@ static uint32_t paragraphStart(const Editor *editor, uint32_t offset) {
 enum { checkpointSpacing = 512 };
 
 /* Called for every edit at `position`: a line's wrapping looks at most
- * `columns` bytes past its start, so earlier line starts stay valid. */
+ * `columns` bytes past its start (every character is at least 1 wide), so
+ * earlier line starts stay valid. */
 static void forgetCheckpoints(Editor *editor, uint32_t position) {
     int count = 0;
     while (count < editor->checkpointCount && editor->checkpoints[count] + (uint32_t)editor->columns < position) {
@@ -421,15 +452,24 @@ void editorWordRight(Editor *editor) {
     editorScrollToCursor(editor);
 }
 
+/* `column` is a width from the line start: the cursor goes to the character
+ * boundary nearest to it. */
 static void moveToColumn(Editor *editor, uint32_t lineStart, int column) {
     const uint32_t length = editorLineLength(editor, lineStart);
-    const uint32_t wanted = (uint32_t)column;
-    editor->cursor = lineStart + (wanted < length ? wanted : length);
+    uint32_t offset = 0;
+    int x = 0;
+    while (offset < length) {
+        const int width = editorCharWidth(editor, (uint8_t)editor->text[lineStart + offset]);
+        if (2 * x + width > 2 * column) break;
+        x += width;
+        ++offset;
+    }
+    editor->cursor = lineStart + offset;
 }
 
 void editorUp(Editor *editor) {
     const uint32_t start = editorLineStartOf(editor, editor->cursor);
-    if (editor->wantedColumn < 0) editor->wantedColumn = (int)(editor->cursor - start);
+    if (editor->wantedColumn < 0) editor->wantedColumn = editorTextWidth(editor, start, editor->cursor - start);
     if (start == 0) {
         editor->cursor = 0;
     }
@@ -441,7 +481,7 @@ void editorUp(Editor *editor) {
 
 void editorDown(Editor *editor) {
     const uint32_t start = editorLineStartOf(editor, editor->cursor);
-    if (editor->wantedColumn < 0) editor->wantedColumn = (int)(editor->cursor - start);
+    if (editor->wantedColumn < 0) editor->wantedColumn = editorTextWidth(editor, start, editor->cursor - start);
     const uint32_t next = editorNextLine(editor, start);
     if (next > editor->length) {
         editor->cursor = editor->length;

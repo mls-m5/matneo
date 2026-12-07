@@ -20,8 +20,11 @@ means for matneo Edit, IR Terminal and the SDK, and how to try them safely.
   same 2006 build as the romdump below. Installed: System UK 3.2, AlphaWordPlus UK 3.1, KAZ
   Typing Tutor, Calculator, ControlPanel UK, SpellCheck and Thesaurus Large UK, Beamer, the
   five stock fonts, the owner's fonts (7107, 7108, 7170, 98B2, 98B3), Bounce (FF73) and
-  matneo Edit (FF71). So matneo Edit uses its fallback selection (underline) on this device.
-- Not yet checked: IR Terminal, and how matneo Edit's selection looks on the device.
+  matneo Edit (FF71). So matneo Edit uses its fallback selection (underline) on this device
+  with the System font; since it draws with font applets (December 2026,
+  [editor.md](editor.md#fonts)) the selection is inverted in its own line buffer instead.
+- Not yet checked: IR Terminal, and matneo Edit's font drawing (services 143-145 and
+  DrawBitmap) on the device.
 
 Labels: **verified** = checked in the files or in matneo; **reported** = from another
 project's notes; **guess** = reasoning without a test.
@@ -78,8 +81,8 @@ image (the closest we know to the user's 2006 build) with the 2012 OS we test on
 |---|---|---|---|---|---|
 | 0, 1, 3, 5, 6 | ClearScreen, SetCursor, PutStringCentered, PutStringRaw, SetCursorMode | all | present | present | same (**reported** for 3.01) |
 | 2, 4, 8–12 | GetCursorPos, PutChar, ClearRowCols, ClearRows, Save/RestoreScreen, PutString | SDK only | present | present | same |
-| 18 | DrawBitmap | bounce, sdk_check | present | present | probably same |
-| **19** | **RasterOp** | **matneo Edit (selection)**, bounce, sdk_check | **empty** | present | **different: missing in 3.01** |
+| 18 | DrawBitmap | matneo Edit (all text with a font applet), bounce, sdk_check | present | present | probably same; Bounce draws with it on the owner's Neo (**verified**) |
+| **19** | **RasterOp** | **matneo Edit (selection with the System font)**, bounce, sdk_check | **empty** | present | **different: missing in 3.01** |
 | 34, 37–39, 41, 44, 45 | WaitForKey, GetKey, DrainKeyBuffer, IsKeyReady, ScanKeyboard, IsKeyDownNow, IsMatrixKeyDown | IR Terminal, bounce | present | present | same |
 | 51, 52 | Get/SetKeyReleaseEvents | matneo Edit, IR Terminal | present | present | same; behaviour unknown |
 | 53, 55–57 | SleepCentiseconds, GetUptime… | IR Terminal, bounce | present | present | same |
@@ -87,9 +90,10 @@ image (the closest we know to the user's 2006 build) with the 2012 OS we test on
 | 93–97 | idle sleep / auto power-off | sdk_check | present | present | same |
 | 100–127 | the file services (FileOpen, FileCreate, FileReadBuffer, FileWriteBuffer, FileAccessTag, FileFindByTag…) | matneo Edit | present | present | probably same; semantics unknown |
 | 131, 132, 135 | ClipboardSet/Get/GetLength | matneo Edit | present | present | probably same |
+| 143, 144, 145 | AppletFindById, AppletGetName, AppletSendMessage | matneo Edit (fonts) | present | present | probably same; betawise reads the applet header through AppletGetName's A0 on 3.01 too (**reported**) |
 
 Facts behind the table:
-- Every slot in `sdk/syscalls.S` (55 services) is filled in the 2012 OS (**verified**: table
+- Every slot in `sdk/syscalls.S` (58 services) is filled in the 2012 OS (**verified**: table
   dumped from the emulated flash) and in betawise's 3.21 (**reported**).
 - In 3.01 every slot is filled **except RasterOp (19)** (**reported**). The entry is zero,
   so a call would jump to address 0 and crash or reset the Neo (**guess**). betawise found
@@ -173,8 +177,11 @@ Windows):
    - Install `build/applets/editor.os3kapp` the same way and open it.
    - Type, switch files with the file keys, leave with Esc, open it again.
    - Check with `matneo-usb files --applet FF71` that its files were created.
-   - Select some text (Shift+arrows). On the 2006 OS the selection should be underlined
-     rather than inverted.
+   - Select some text (Shift+arrows). With a font applet (the default) it is inverted; with
+     the System font (Cmd-F until "Font: System") the 2006 OS underlines it.
+   - Cmd-F steps through the installed fonts; the owner's 7107 Micro, 7108 Nano and their own
+     98B2/98B3 should be among them. If the editor shows the System font at once ("Font
+     missing"), AppletFindById or message 2 behaves differently on that OS.
 5. **IR Terminal** (`build/applets/irterm.os3kapp`, ID FF72) is the next safe one. It needs no
    RasterOp.
 6. **Remove again:**

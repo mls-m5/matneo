@@ -205,6 +205,25 @@ How the OS stores them: [editor.md](editor.md#the-os-file-system-os-314).
 | `int32_t ClipboardGet(void *to, count, mode)` | 132 | `NEO_CLIPBOARD_RAW` (1) or `PLAIN` (3, AlphaWord's formatting removed) | `applet_editor_clipboard` |
 | `uint32_t ClipboardGetLength(mode)` | 135 | length in that mode | `applet_editor_clipboard` |
 
+### Other applets and fonts
+
+| Service | No. | What it does | Checked |
+|---|---|---|---|
+| `uint32_t AppletFindById(id)` | 143 | the applet's index in the OS's applet table (1..31), 0 = not installed | `applet_editor_font_applet` |
+| `int AppletGetName(index, char *name)` | 144 | copies the name (40-byte buffer) | `applet_editor_font_applet` (status "Font: Nano (8 lines)") |
+| `int AppletSendMessage(index, message, param, uint32_t *status)` | 145 | runs that applet's ProcessMessage with its own A5; the OS sets bit 24 of most messages (2 arrives as `0x01000002`) | `applet_editor` (Small font) |
+| `const struct NeoAppletHeader *neo_applet_header(index)` | SDK | the applet's header in flash, or 0 | `applet_editor_font_applet` |
+
+- `neo_applet_header` uses where `AppletGetName` leaves A0: on the end of the name it copied
+  from the header (OS 3.14 `$439B4C`, **verified**; betawise `os3k_applet.c` relies on the
+  same in Neo 3.01 and 3.21). It goes back by the name's length and `$18`, and checks the
+  signature and the name, so it answers 0 rather than a wrong header. The header gives the
+  flags and the ID: font applets have `NEO_APPLET_FLAGS_FONT` (`0x30`) set.
+- Font applets answer message 2 (`NEO_FONT_MESSAGE_GET`) by writing the address of their
+  `struct NeoFontHeader` (height, widths, offsets, bitmap; see
+  [file-formats.md](file-formats.md#font-applets)) to the cell `param` points to. matneo
+  Edit draws its text with it (`applets/editor/font_view.c`, [editor.md](editor.md#fonts)).
+
 ### Power and battery
 
 | Service | No. | What it does | Checked |

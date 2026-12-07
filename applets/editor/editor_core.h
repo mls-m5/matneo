@@ -3,8 +3,10 @@
  * host unit tests (test/editor_core_test.cpp).
  *
  * The text is a byte string in the Neo's character set (Latin-1 for the
- * letters we use, '\r' = new line). The view is a grid of `columns` x `rows`
- * character cells; lines are wrapped at word boundaries. */
+ * letters we use, '\r' = new line). The view is `rows` lines of `columns`
+ * width units; lines are wrapped at word boundaries. Without a width table
+ * every character is 1 unit (a grid of character cells); with one
+ * (editorSetWidths) the units are pixels of a proportional font. */
 #ifndef MATNEO_EDITOR_CORE_H
 #define MATNEO_EDITOR_CORE_H
 
@@ -23,9 +25,10 @@ typedef struct Editor {
     uint32_t length;
     uint32_t cursor;   /* byte offset, 0..length */
     uint32_t top;      /* offset of the first visible line */
-    int columns;
+    int columns;       /* the line width, in characters or (with widths) pixels */
     int rows;
-    int wantedColumn;  /* column kept when moving up and down, -1 = none */
+    const uint8_t *widths; /* 256 character widths, or 0: every character is 1 wide */
+    int wantedColumn;  /* x (width from the line start) kept when moving up and down, -1 = none */
     int modified;
     /* Selection: from `anchor` to the cursor while `selecting` is set. */
     uint32_t anchor;
@@ -47,6 +50,13 @@ typedef struct Editor {
 } Editor;
 
 void editorInit(Editor *editor, char *buffer, uint32_t capacity, int columns, int rows);
+/* Wrap by pixel widths: `widths` holds the width of each character code (a
+ * font's width table; 0 counts as 1), `lineWidth` the line in pixels. With
+ * widths 0, `lineWidth` is the number of characters per line again. */
+void editorSetWidths(Editor *editor, const uint8_t *widths, int lineWidth);
+int editorCharWidth(const Editor *editor, uint8_t c);
+/* The width of text[from, from + count). */
+int editorTextWidth(const Editor *editor, uint32_t from, uint32_t count);
 /* Set the whole text (e.g. after loading a file). */
 void editorSetText(Editor *editor, const char *text, uint32_t length);
 
@@ -105,9 +115,11 @@ uint32_t editorNextLine(const Editor *editor, uint32_t lineStart);
 /* Make the cursor visible by moving `top`. */
 void editorScrollToCursor(Editor *editor);
 
-/* Screen position of the cursor relative to the view (row, column). At the
- * end of a full line the column is capped at columns - 1, so the cursor stays
- * on the screen (the next character starts a new line). */
+/* Screen position of the cursor relative to the view (row, column in
+ * characters from the line start). At the end of a full line the column is
+ * capped at columns - 1, so the cursor stays on the screen (the next
+ * character starts a new line). With widths, the x position is
+ * editorTextWidth(editor, line start, column). */
 void editorCursorCell(const Editor *editor, int *row, int *column);
 
 /* Calls `drawRow` for each view row with the visible text of that row

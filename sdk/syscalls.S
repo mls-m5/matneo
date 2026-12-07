@@ -65,5 +65,29 @@
     neo_syscall 131, ClipboardSet
     neo_syscall 132, ClipboardGet
     neo_syscall 135, ClipboardGetLength
+    neo_syscall 143, AppletFindById
+    neo_syscall 144, _neo_AppletGetName
+    neo_syscall 145, _neo_AppletSendMessage
+
+/* uint32_t _neo_AppletGetNameEnd(uint32_t index, char *name): AppletGetName,
+ * returning the OS's A0 instead of the flag: on success it points just past
+ * the copied name inside the applet's header (betawise os3k_applet.c reads
+ * the header the same way). 0 on failure. */
+    .section .text._neo_AppletGetNameEnd,"ax"
+    .balign 2
+    .globl _neo_AppletGetNameEnd
+    .type _neo_AppletGetNameEnd,@function
+_neo_AppletGetNameEnd:
+    move.l 8(%sp),-(%sp)
+    move.l 8(%sp),-(%sp)
+    jsr _neo_AppletGetName(%pc)
+    addq.l #8,%sp
+    tst.b %d0
+    beq.s 1f
+    move.l %a0,%d0
+    rts
+1:  moveq #0,%d0
+    rts
+    .size _neo_AppletGetNameEnd, .-_neo_AppletGetNameEnd
 
     .section .note.GNU-stack,"",@progbits

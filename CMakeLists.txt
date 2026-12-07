@@ -382,7 +382,7 @@ endif()
 include(sdk/neo-applet.cmake)
 matneo_add_applet(hello examples/hello/hello.c)
 matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
-    applets/editor/keyboard_layout.c)
+    applets/editor/font_view.c applets/editor/keyboard_layout.c)
 matneo_add_applet(irterm applets/irterm/irterm.c applets/irterm/received_text.c applets/irterm/ir_remote.c
     applets/editor/keyboard_layout.c)
 matneo_add_applet(bounce examples/bounce/bounce.c)
@@ -405,7 +405,8 @@ if(MATNEO_APPLET_SDK)
 endif()
 if(NOT EMSCRIPTEN)
     matneo_add_applet(sdk_check test/applets/sdk_check.c)
-    matneo_add_applet(editor_bench test/applets/editor_bench.c applets/editor/editor_core.c)
+    matneo_add_applet(editor_bench test/applets/editor_bench.c applets/editor/editor_core.c
+        applets/editor/font_view.c)
     if(MATNEO_APPLET_SDK AND BUILD_TESTING)
         # The packer refuses pointers it cannot fix up (test/applets/bad_rodata.c).
         add_test(NAME applet_pack_rejects_rodata_pointer COMMAND ${CMAKE_COMMAND} -DGCC=${MATNEO_M68K_PREFIX}gcc
@@ -587,6 +588,24 @@ if(NOT EMSCRIPTEN)
         add_test(NAME applet_editor_select_no_rasterop COMMAND matneo-check --seconds 22 ${open_editor}
             --type 17.5:abcdef --hold "19.5:1.2:Left Shift" --press 19.6:Left --press 19.9:Left --press 20.2:Left
             ${no_raster_op} --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-select-no-rasterop.png")
+        # The System font (Cmd-F five times: Small, Medium, Large, Very Large, Extra Large, System)
+        # without RasterOp: the old OS text path, selection underlined; typing hid the status row.
+        set(editor_font_keys --hold 17.5:2.6:Command --press 17.6:F --press 18:F --press 18.4:F --press 18.8:F
+            --press 19.2:F)
+        add_test(NAME applet_editor_system_font COMMAND matneo-check --seconds 25 ${open_editor} ${editor_font_keys}
+            --type 20.5:abcdef --hold "23:1.2:Left Shift" --press 23.1:Left --press 23.4:Left --press 23.7:Left
+            ${no_raster_op} --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-system-font.png")
+        set_tests_properties(applet_editor_system_font PROPERTIES SKIP_RETURN_CODE 77)
+        if(EXISTS "${MATNEO_DUMP_DIR}/extra-fonts/NeoFontNano.OS3KApp")
+            # A font applet installed next to the editor (Nano, 8 pixels, after the five stock
+            # fonts), Cmd-S pins the status row, then a text that wraps by pixel width.
+            add_test(NAME applet_editor_font_applet COMMAND matneo-check --seconds 38 ${open_editor}
+                --applet "${MATNEO_DUMP_DIR}/extra-fonts/NeoFontNano.OS3KApp" ${editor_font_keys}
+                --hold 20.5:0.3:Command --press 20.55:S
+                --type "21:the quick brown fox jumps over the lazy dog and then a smorgasbord"
+                --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-font-applet.png")
+            set_tests_properties(applet_editor_font_applet PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
         add_test(NAME applet_bounce_no_rasterop COMMAND matneo-check --seconds 17.5 --press 2:Y --press 3:Enter
             --press 13:Applets --press 14:Down --press 14.4:Down --press 14.8:Down --press 15.2:Down
             --press 15.6:Down --press 16.4:Enter --applet "${CMAKE_CURRENT_BINARY_DIR}/bounce.os3kapp"

@@ -29,6 +29,16 @@ void type(Editor &editor, const std::string &text) {
 
 std::string textOf(const Editor &editor) { return std::string(editor.text, editor.length); }
 
+// A proportional font: 'i' 2 pixels, 'm' 8, space 3, everything else 5.
+std::vector<uint8_t> proportionalWidths() {
+    std::vector<uint8_t> widths(256, 5);
+    widths['i'] = 2;
+    widths['m'] = 8;
+    widths[' '] = 3;
+    widths[0] = 0; // counts as 1
+    return widths;
+}
+
 } // namespace
 
 TEST_SUIT_BEGIN(EditorCore)
@@ -435,6 +445,78 @@ TEST_CASE("every layout: every key types a character that Send types back the sa
             }
         }
     }
+}
+
+TEST_CASE("wrapping by pixel widths") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 40, 4);
+    const auto widths = proportionalWidths();
+    editorSetWidths(&editor, widths.data(), 30);
+    // "iiiii iiiii" = 10 + 3 + 10 = 23 pixels; "mmm" = 24 does not fit after it.
+    type(editor, "iiiii iiiii mmm mmmmm");
+    auto view = draw(editor);
+    EXPECT_EQ(view.rows[0], "iiiii iiiii");
+    EXPECT_EQ(view.rows[1], "mmm");
+    // A word wider than the line is cut where the next character does not fit
+    // (3 x 8 = 24, 4 x 8 = 32 > 30).
+    EXPECT_EQ(view.rows[2], "mmm");
+    EXPECT_EQ(view.rows[3], "mm");
+    EXPECT_EQ(editorTextWidth(&editor, 0, 5), 10);
+    EXPECT_EQ(editorCharWidth(&editor, 0), 1);
+}
+
+TEST_CASE("a line that fills the width exactly breaks at the following space") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 40, 4);
+    const auto widths = proportionalWidths();
+    editorSetWidths(&editor, widths.data(), 24);
+    type(editor, "mmm mmm");
+    auto view = draw(editor);
+    EXPECT_EQ(view.rows[0], "mmm");
+    EXPECT_EQ(view.rows[1], "mmm");
+}
+
+TEST_CASE("up and down keep the pixel position") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 40, 4);
+    const auto widths = proportionalWidths();
+    editorSetWidths(&editor, widths.data(), 200);
+    // Cursor after "mm" (x = 16); the line above is all i (2 wide): x 16 is after 8 of them.
+    type(editor, "iiiiiiiiiiii\nmmmm");
+    editorLeft(&editor);
+    editorLeft(&editor);
+    editorUp(&editor);
+    int row = 0, column = 0;
+    editorCursorCell(&editor, &row, &column);
+    EXPECT_EQ(row, 0);
+    EXPECT_EQ(column, 8);
+    // Back down: the same x, after two m.
+    editorDown(&editor);
+    editorCursorCell(&editor, &row, &column);
+    EXPECT_EQ(row, 1);
+    EXPECT_EQ(column, 2);
+    // From x = 2 (one i) down to the m line: the nearest boundary is 0 (8 wide m).
+    editorTextStart(&editor);
+    editorRight(&editor);
+    editorDown(&editor);
+    editorCursorCell(&editor, &row, &column);
+    EXPECT_EQ(row, 1);
+    EXPECT_EQ(column, 0);
+}
+
+TEST_CASE("switching widths back to characters") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 10, 3);
+    const auto widths = proportionalWidths();
+    type(editor, "hello world again");
+    editorSetWidths(&editor, widths.data(), 60);
+    EXPECT_EQ(draw(editor).rows[0], "hello world");
+    editorSetWidths(&editor, nullptr, 10);
+    EXPECT_EQ(draw(editor).rows[0], "hello");
 }
 
 TEST_SUIT_END

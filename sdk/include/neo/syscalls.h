@@ -104,6 +104,36 @@ int32_t ClipboardSet(const void *source, uint32_t count, uint32_t format); /* fo
 int32_t ClipboardGet(void *destination, uint32_t count, uint32_t mode);
 uint32_t ClipboardGetLength(uint32_t mode);
 
+/* Other applets (services 143-145). An applet's index is its place in the
+ * OS's applet table (1..31; 0 is the System); it stays the same until the
+ * applets change (installing restarts the Neo). */
+uint32_t AppletFindById(uint32_t id);                                       /* 143: the index, 0 = not installed */
+uint32_t _neo_AppletGetName(uint32_t index, char *name);                    /* 144 */
+uint32_t _neo_AppletSendMessage(uint32_t index, uint32_t message, uint32_t param, uint32_t *status); /* 145 */
+uint32_t _neo_AppletGetNameEnd(uint32_t index, char *name);
+
+/* Copies applet `index`'s name (name: at least 40 bytes); 0 if there is none. */
+static inline int AppletGetName(uint32_t index, char *name) { return (uint8_t)_neo_AppletGetName(index, name) != 0; }
+/* Calls applet `index`'s ProcessMessage with its own RAM (the OS sets bit 24
+ * of most messages, so a font applet's 2 arrives as 0x01000002). Returns 0 if
+ * the applet was not called. */
+static inline int AppletSendMessage(uint32_t index, uint32_t message, uint32_t param, uint32_t *status) {
+    return (uint8_t)_neo_AppletSendMessage(index, message, param, status) != 0;
+}
+
+/* Font applets (docs/file-formats.md#font-applets): message 2 writes a
+ * pointer to the font's header to the uint32_t cell that param points to. */
+enum { NEO_FONT_MESSAGE_GET = 2 };
+struct NeoFontHeader {
+    uint8_t height;          /* pixels */
+    uint8_t maxWidth;
+    uint8_t maxBytes;        /* bytes of the widest glyph */
+    uint8_t padding;
+    const uint8_t *widths;   /* 256 widths, or 0: every glyph is maxWidth wide */
+    const uint16_t *offsets; /* 256 offsets into bitmap, or 0: code x maxBytes */
+    const uint8_t *bitmap;   /* glyph of width w: per band of 8 rows w column bytes, bit 0 on top */
+};
+
 /* Reads (rename 0, name: 16 bytes) or sets (rename 1) a file's name; 0 on failure. */
 static inline int FileAccessName(uint32_t fileId, char *name, int rename) {
     return _neo_FileAccessName(fileId, name, rename != 0) != 0;
@@ -130,5 +160,13 @@ static inline int GetKeyReleaseEvents(void) { return (uint8_t)_neo_GetKeyRelease
  * dispatch table through the Line-A vector (sdk/runtime.c). 0 when the slot
  * is empty or the dispatcher is not the one it knows. Cheap; call it once. */
 int neo_syscall_available(uint32_t slot);
+
+/* The header of installed applet `index` (1..31), or 0. Found through where
+ * AppletGetName leaves A0 and checked (signature, name), so an OS that
+ * behaves otherwise gives 0 (sdk/runtime.c). */
+struct NeoAppletHeader;
+const struct NeoAppletHeader *neo_applet_header(uint32_t index);
+/* Whether the header's flags mark a font applet (0x30 set, e.g. 0xFF000031). */
+enum { NEO_APPLET_FLAGS_FONT = 0x30 };
 
 #endif
