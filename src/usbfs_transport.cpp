@@ -59,6 +59,8 @@ std::optional<std::string> findDevice(unsigned productId) {
     return paths.front();
 }
 
+const std::string udevRuleFile = "/etc/udev/rules.d/50-alphasmart.rules";
+
 const char *const udevHelp =
     "Run tools/install_udev_rule.sh (from the matneo source folder), or by hand:\n"
     "add a udev rule for both of the Neo's identities (keyboard mode BD04, direct mode BD01),\n"
@@ -79,7 +81,15 @@ int openDevice(const std::string &path, std::chrono::milliseconds patience = std
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             continue;
         }
-        if (errno == EACCES) throw NeoProtocolError{"no permission for " + path + ". " + udevHelp};
+        if (errno == EACCES) {
+            // With the rule in place, the Neo was most likely connected before udev
+            // had it (rule installed while plugged in, or just plugged in).
+            if (std::filesystem::exists(udevRuleFile)) {
+                throw NeoProtocolError{"no permission for " + path + " yet, although " + udevRuleFile +
+                                       " exists. Unplug the Neo, plug it in again, wait 5 s and retry."};
+            }
+            throw NeoProtocolError{"no permission for " + path + ". " + udevHelp};
+        }
         throw NeoProtocolError{"cannot open " + path + ": " + std::strerror(errno)};
     }
 }
@@ -129,7 +139,7 @@ void UsbfsTransport::switchToDirectMode(const std::string &path) {
     // the emulated OS accepts 0x20 and 0x21 alike. The Neo re-enumerates as
     // BD01 after about 2.6 s; neotools retries the switch once after 4 s.
     for (int attempt = 0; attempt < 2; ++attempt) {
-        const int fd = openDevice(path);
+        const int fd = openDevice(path, std::chrono::milliseconds{3000}); // udev may still be busy
         detachKernelDriver(fd, 0);
         detachKernelDriver(fd, 1);
         unsigned configuration = 1;
