@@ -304,6 +304,7 @@ int Machine::step() {
         return cycles;
     }
     if (onInstruction) [[unlikely]] onInstruction();
+    if (_cpu.pc() == _watchPc) [[unlikely]] _watchHit = true;
     int cycles = _cpu.step();
     if (_cpu.runState() == CpuRunState::Stopped) {
         // Nothing happens until an interrupt: skip to the next CLK32 edge.

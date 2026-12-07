@@ -59,6 +59,21 @@ constexpr int lcdWidth = Lcd::width;
 constexpr int lcdHeight = Lcd::height;
 constexpr double maxFrameSeconds = 0.1; // after a stall, do not try to catch up
 constexpr double autosaveSeconds = 10;
+// Typing is saved sooner: once no key came for typingPauseSeconds, at most every
+// minimumSaveInterval (a reload on the web keeps only what reached IndexedDB).
+constexpr double typingPauseSeconds = 1.5;
+constexpr double minimumSaveInterval = 2.0;
+// After a warm start (a loaded state, a reset, the restart that ends a USB job) the OS takes
+// keys again once it sends the focused applet its first IDLE message. The call site in
+// OS 3.14 (UK, US): `tst.l d7; bne; pea 6(a7); move.l d6,-(a7); move.l d7,-(a7);
+// movea.l (a2),a0; jsr (a0)` dispatches message 0 (IDLE); the handler returns to $417CA8.
+// Other OS versions fall back to the times below.
+constexpr uint32_t idleCallSite = 0x417c98;
+constexpr uint32_t idleReturn = 0x417ca8;
+constexpr uint8_t idleCallBytes[] = {0x4a, 0x87, 0x66, 0x1e, 0x48, 0x6f, 0x00, 0x06, 0x2f, 0x06,
+                                     0x2f, 0x07, 0x20, 0x52, 0x4e, 0x90, 0x4f, 0xef, 0x00, 0x0c};
+constexpr double warmStartFallback = 6.0; // seconds, when the IDLE call site is not found
+constexpr double usbRestartFallback = 10.0;
 constexpr double minimumKeyPress = 0.05; // seconds a key is held at least (neoKey)
 #ifdef __EMSCRIPTEN__
 constexpr int border = 0; // the page draws the bezel around the canvas
@@ -375,6 +390,11 @@ public:
         runFor(_options.frames >= 0 ? 1.0 / 60 : std::clamp(elapsed, 0.0, maxFrameSeconds));
         _scriptTime += 1.0 / 60;
         _uptime += _options.frames >= 0 ? 1.0 / 60 : std::clamp(elapsed, 0.0, maxFrameSeconds);
+        updateReady();
+        if (_keysSinceSave && _uptime - _lastKey >= typingPauseSeconds && _uptime - _lastSave >= minimumSaveInterval) {
+            _keysSinceSave = false;
+            if (stateChanged()) save();
+        }
         draw();
         _sinceSave += _options.frames >= 0 ? 1.0 / 60 : elapsed;
         if (_sinceSave >= autosaveSeconds) {
@@ -601,13 +621,14 @@ public:
         char json[384];
         std::snprintf(json, sizeof json,
                       "{\"power\":%s,\"usb\":\"%s\",\"busy\":%s,\"printer\":%s,\"contrast\":%d,"
-                      "\"seconds\":%.3f,\"cycles\":%llu,\"ir\":%s,\"irReceived\":%llu,\"irLost\":%llu}",
+                      "\"seconds\":%.3f,\"cycles\":%llu,\"ir\":%s,\"irReceived\":%llu,\"irLost\":%llu,"
+                      "\"ready\":%s}",
                       _session.poweredOff() ? "false" : "true",
                       _bridge ? "bridge" : _usbKeyboard ? "keyboard" : (_usbPlugged ? "plugged" : "unplugged"), _usbBusy ? "true" : "false",
                       _session.printer() ? "true" : "false", _session.lcd().volume(), _uptime,
                       static_cast<unsigned long long>(machine.cycles()), _webIr ? "true" : "false",
                       static_cast<unsigned long long>(_webIrReceiver.received()),
-                      static_cast<unsigned long long>(_webIrReceiver.lost()));
+                      static_cast<unsigned long long>(_webIrReceiver.lost()), _ready ? "true" : "false");
         return json;
     }
 #endif
@@ -819,6 +840,7 @@ private:
                 neo.hello();
                 work(neo);
                 neo.restart();
+                expectRestart(usbRestartFallback);
                 _usbHost->waitForConnect(3);
             }
         } catch (const UsbCancelled &) {
@@ -920,6 +942,29 @@ private:
         installApplets();
         _session.reset();
         rememberSavedRam();
+        // A fresh flash cold-starts into the battery question, which takes keys at once.
+        if (_stateLoaded) expectRestart(warmStartFallback);
+    }
+
+    // The OS is (re)starting: not ready for keys until it sends the focused applet an IDLE
+    // message, or `fallback` seconds have passed.
+    void expectRestart(double fallback) {
+        _ready = false;
+        _readyDeadline = _uptime + fallback;
+        const auto data = _session.flash().data();
+        const size_t offset = idleCallSite - firmware::flashBase;
+        if (offset + sizeof idleCallBytes <= data.size() &&
+            std::equal(std::begin(idleCallBytes), std::end(idleCallBytes), data.begin() + static_cast<long>(offset))) {
+            _session.machine().watchPc(idleReturn);
+        }
+    }
+
+    void updateReady() {
+        if (_ready) return;
+        if (_session.machine().watchHit() || _uptime >= _readyDeadline) {
+            _ready = true;
+            _session.machine().unwatchPc();
+        }
     }
 
     // Our own applets (and --applet files). On a fresh flash they are appended
@@ -1055,6 +1100,8 @@ private:
     // page's keyboard, a key sent by a test driver) waits, so the OS's
     // keyboard scan still sees the key.
     void neoKey(int usage, bool down) {
+        _lastKey = _uptime;
+        _keysSinceSave = true;
         if (down) {
             _pendingReleases.erase(usage);
             if (_session.setKey(usage, true)) _held[usage] = _uptime;
@@ -1124,6 +1171,7 @@ private:
         case SDL_SCANCODE_R:
             releaseAllKeys();
             _session.reset();
+            expectRestart(warmStartFallback);
             std::fprintf(stderr, "matneo: reset\n");
             break;
         case SDL_SCANCODE_S:
@@ -1235,6 +1283,8 @@ private:
         }
         _session.flash().clearDirty();
         rememberSavedRam();
+        _lastSave = _uptime;
+        _keysSinceSave = false;
 #ifdef __EMSCRIPTEN__
         // Write the in-memory IDBFS through to IndexedDB.
         EM_ASM(FS.syncfs(false, function(error) {
@@ -1293,6 +1343,11 @@ private:
 #endif
     uint64_t _lastCounter = 0;
     double _sinceSave = 0;
+    double _lastKey = 0;          // _uptime of the last key event
+    double _lastSave = -1e9;      // _uptime of the last save
+    bool _keysSinceSave = false;
+    bool _ready = true;           // the OS takes keys (see expectRestart)
+    double _readyDeadline = 0;
     long _frameCount = 0;
     bool _stateLoaded = false;
     bool _running = true;

@@ -45,6 +45,22 @@ build/matneo --fresh              # start from the firmware files again
     answer Y, Enter.
   - The state is saved on exit, and every 10 s when the flash is dirty or RAM differs from
     the last save.
+  - Typing is saved sooner: 1.5 s after the last key (at most every 2 s), when something
+    changed. A save writes the whole file (RAM and the 4 MiB flash).
+- **Ready for keys**:
+  - After a warm start, the OS ignores keys for a few seconds. Warm starts are loading a
+    state (`loadMachine` resets the CPU with RAM kept), Ctrl+Shift+R, and the restart that
+    ends every USB job.
+  - The frontend knows when the OS reads keys again: `Machine::watchPc` watches the OS 3.14
+    call site that sends the focused applet its IDLE message (handler return `$417CA8`).
+    The first IDLE after the restart means ready.
+  - Measured in matneo: about 2.8–3 s after loading a state, 2.4–2.7 s after an export,
+    about 4.5 s after an applet install. A key pressed 0.1 s before that point is still
+    lost; one pressed at it is taken.
+  - If the bytes at that call site differ (another OS version), fixed times are used
+    instead: 6 s, or 10 s after a USB job.
+  - On the web the page shows "Starting…" over the LCD until then
+    (`matneo_status().ready`).
   - The file is written as `FILE.tmp` and then renamed, so a crash never leaves a half
     written state.
 - **Applets** (ours and `--applet` files):

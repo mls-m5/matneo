@@ -101,6 +101,23 @@ TEST_CASE("timer 1 on CLK32 raises a level 6 interrupt") {
     EXPECT_EQ(db.interruptVector(6), 0x46);
 }
 
+TEST_CASE("watchPc reports when an instruction at the address is about to run") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71, 0x4e71, 0x4e71, 0x4e71}));
+    machine.reset();
+    machine.watchPc(0x400104); // the third nop
+    machine.step();
+    machine.step();
+    EXPECT_FALSE(machine.watchHit());
+    machine.step();
+    EXPECT_TRUE(machine.watchHit());
+    machine.watchPc(0x400104); // watching again clears the hit
+    EXPECT_FALSE(machine.watchHit());
+    machine.unwatchPc();
+    machine.step();
+    EXPECT_FALSE(machine.watchHit());
+}
+
 TEST_CASE("the timer prescaler uses TPRER bits 7-0 only") {
     Machine machine;
     machine.setFlash(flashWithProgram({0x4e71}));

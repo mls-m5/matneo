@@ -36,6 +36,7 @@
             <canvas id="canvas" width="264" height="65" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
             <div class="lcd-grid" aria-hidden="true"></div>
             <div class="lcd-busy" id="busy" hidden><span class="spinner"></span><span id="busy-text">USB transfer…</span></div>
+            <div class="lcd-busy lcd-starting" id="starting" hidden><span class="spinner"></span><span>Starting…</span></div>
           </div>
           <div class="bezel-label">matneo</div>
         </div>
@@ -86,7 +87,7 @@
         <li>Type on your own keyboard: keys go to the Neo by <em>position</em>, whatever your PC layout.</li>
         <li>First start: the Neo asks about the battery. Press <kbd>Y</kbd>, then <kbd>Enter</kbd>.</li>
         <li><kbd>F1</kbd>–<kbd>F8</kbd> are the file keys. <kbd>Pause</kbd> is <em>Applets</em>, <kbd>Insert</kbd> is <em>Send</em>.</li>
-        <li>Everything is saved in this browser every 10 seconds and when you leave the page.</li>
+        <li>Everything is saved in this browser: a moment after you stop typing, every 10 seconds, and when you leave the page.</li>
       </ul>
     </div>
 
@@ -94,7 +95,8 @@
       <div class="row">
         <div>
           <strong>USB cable</strong>
-          <p class="muted">Plugged in, the Neo is a keyboard: press <em>Send</em> on it and the text appears under Output.</p>
+          <p class="muted">Plugged in, the Neo is a keyboard: press <em>Send</em> on it and the text appears under Output.
+            After plugging in, wait about 3 seconds before pressing <em>Send</em>.</p>
         </div>
         <button type="button" class="switch" id="usb-switch" role="switch" aria-checked="false" title="Ctrl+Shift+U"><span></span></button>
       </div>

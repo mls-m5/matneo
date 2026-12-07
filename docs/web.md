@@ -29,6 +29,11 @@ Emscripten, inside a page that looks like the device: `web/index.html`, `web/sty
 - Dropping a `.os3kapp` on the running page installs it; dropping a `.txt` imports it into the
   file chosen under Ports.
 - Light and dark follow the system setting.
+- While the OS does not take keys yet (after the page loads a saved state, after Reset and
+  after a USB job; `matneo_status().ready` is false), a light "Starting…" layer covers the
+  LCD. See [frontends.md](frontends.md) ("Ready for keys").
+- Under Ports, the USB cable row says to wait about 3 s after plugging in before pressing
+  Send: the Neo ignores Send until then (see [usb.md](usb.md)).
 - "Real Neo →" in the top bar opens `usb.html`: files and applets on a real Neo over WebUSB
   ([web-usb.md](web-usb.md)).
 
@@ -92,11 +97,16 @@ Before, the applets were left out only because the SDK was inside `if(NOT EMSCRI
 
 - RAM and flash are kept in `/neo/neo.state`, also in IndexedDB, with the same format and
   rules as the desktop:
-  - saved every 10 s when something changed
+  - saved 1.5 s after the last key (at most every 2 s), and every 10 s when something
+    changed
   - saved as soon as the page may go away: hidden, frozen or closed (`visibilitychange`,
     `freeze`, `pagehide` and `beforeunload` call the exported `matneo_save`)
-  - writing IndexedDB is asynchronous: when the browser kills the tab at once, the last
-    seconds (at most the 10 s since the last periodic save) can be lost
+  - writing IndexedDB is asynchronous, and a save on `pagehide` does not finish before a
+    reload. What reached IndexedDB is what comes back: everything up to 1.5 s after the last
+    key, and at most the last 10 s of anything else
+  - a save costs about 20 ms in `matneo_save` (the state file into the in-memory file
+    system) plus about 16–30 ms in `FS.syncfs` (measured by `web_page` in headless Chrome).
+    It happens once typing pauses, not while keys come
   - saved on Ctrl+Shift+Q
 - Every save is followed by `FS.syncfs(false)`.
 - "Forget firmware and state" deletes the IndexedDB database `/neo` and reloads the page.
@@ -294,11 +304,15 @@ answers through these exports (`src/desktop_main.cpp`, web build only):
     - *import:* imports a UTF-8 file with å ä ö into File 2 under Ports, then presses F2.
     - *state:* downloads the state (Settings), types `zzz`, then restores the downloaded
       file. After the reload, an export must have File 1, the imported File 2, and no `zzz`.
-    - *phone:* reloads at 390×844 with touch. Taps on the on-screen O and K must type `ok`
-      (checked by an export), and the page must not be wider than the screen.
+    - *reload:* types `rl`. Within 2.5 s the typing save must have called `FS.syncfs`. It
+      also logs what a save costs.
+    - *phone:* reloads at 390×844 with touch, without *Save now*. Taps on the on-screen O and
+      K must type `ok`. An export must have `ok` and the `rl` typed before the reload, and
+      the page must not be wider than the screen.
     - *applets:* installs matneo Edit under Applets. It must be marked installed and listed
-      under "On the Neo". It is then opened from the Applets menu, and its status line must
-      be on the LCD.
+      under "On the Neo", and "Starting…" must cover the LCD while the OS initialises
+      again. It is then opened from the Applets menu, and its status line must be on the
+      LCD.
     - *fullscreen:* the Fullscreen button makes `#device` the fullscreen element.
   - **Fails** also on a page error, a `console.error` or a failed request.
   - **Output:** `.tmp/build-web/page-test.png` (the page, as a phone at the end),
@@ -315,13 +329,9 @@ answers through these exports (`src/desktop_main.cpp`, web build only):
     - After the host has enumerated it in keyboard mode, the Neo ignores Send for about 3 s.
     - Every USB job (export, import, install) ends with a restart. AlphaWord first shows its
       version screen, and after an applet install the whole OS initialises again first.
-      Keys typed before the editing screen is back are lost. The test waits until the
-      cursor blinks again.
-    - Loading a state is a warm start (`App::loadMachine` resets the CPU with RAM kept). The
-      OS reads keys again after about 3 s.
-    - A reload saves on `pagehide`, but IndexedDB is written asynchronously and the page is
-      gone first. The test clicks *Save now* before it reloads; otherwise up to 10 s of
-      typing would be lost.
+    - Loading a state is a warm start as well.
+    - After either, keys typed before the OS is back are lost. The test waits for
+      `matneo_status().ready`.
 - `app.js` and `keyboard.js` are checked with `node --check`.
 - `web_infrared` (native and web ctest, needs Node) runs `web/infrared.js` in three Node VM
   contexts with a fake module and checks delivery between them.
