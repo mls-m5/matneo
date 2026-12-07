@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neo keyboard demo</title>
+<style>
+  body { margin: 0; background: #2b2f29; color: #e4e8dc; font: 15px/1.4 system-ui, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  #log { font: 13px/1.3 monospace; white-space: pre; height: 10em; overflow: auto; background: #1b1c1d; padding: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>NeoKeyboard demo</h1>
+  <p><label><input id="sv" type="checkbox"> Swedish key caps</label></p>
+  <div id="keyboard"></div>
+  <p>Click the keys, or type on the PC keyboard (the keys light up).</p>
+  <div id="log"></div>
+</main>
+<script src="keyboard.js"></script>
+<script>
+  document.head.appendChild(Object.assign(document.createElement('style'), { textContent: NeoKeyboard.css }));
+  const log = document.getElementById('log');
+  const write = (text) => { log.textContent += text + '\n'; log.scrollTop = log.scrollHeight; };
+  const kb = NeoKeyboard.create(document.getElementById('keyboard'), {
+    onKey(usage, down) { write('onKey 0x' + usage.toString(16).padStart(2, '0') + (down ? ' down' : ' up')); },
+  });
+  document.getElementById('sv').addEventListener('change', (e) => kb.setLayout(e.target.checked ? 'sv' : 'us'));
+  for (const type of ['keydown', 'keyup']) {
+    window.addEventListener(type, (event) => {
+      const usage = NeoKeyboard.usageForCode(event.code);
+      if (usage && event.target.tagName !== 'INPUT') kb.setPressed(usage, type === 'keydown');
+    });
+  }
+  window.addEventListener('blur', () => kb.releaseAll());
+</script>
+</body>
+</html>
