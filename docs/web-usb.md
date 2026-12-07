@@ -44,6 +44,12 @@ tested against the emulated Neo; the WebUSB part is new.
 4. The page claims interface 0 and finds the bulk endpoints.
 5. **Disconnect** sends the restart command: the Neo leaves direct mode and is a keyboard again.
 
+**The page must be secure:** browsers only offer WebUSB on `https://` pages and on
+`http://localhost`. Opened as `http://192.168.…:8000` or `http://hostname:8000`, the page says
+"Missing: a secure page" and WebUSB is not there at all. Locally, run the web server on the
+same computer as the browser and open `http://localhost:8000/usb.html` (or forward the port with
+`ssh -L 8000:localhost:8000`); for a phone, put `build-web/` on an https host.
+
 On Linux, Chrome needs the same udev permissions as `matneo-usb` and neotools
 ([usb-transfer.md](usb-transfer.md)). On Android no setup is needed; the browser asks.
 
