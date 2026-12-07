@@ -16,12 +16,21 @@ changes), the layout and the text length.
 
 | Key | Action |
 |---|---|
-| letters, digits, punctuation | insert, by the current layout |
+| letters, digits, punctuation | insert, by the current layout (replaces the selection) |
 | Enter | new line |
 | Tab | a space |
 | Left, Right, Up, Down | move the cursor (Up/Down keep the column) |
-| Home, End | start/end of the line; with Cmd: of the text |
-| Backspace, Delete | delete before/at the cursor |
+| Option or Ctrl + Left/Right | a word left/right |
+| Home, End | start/end of the line |
+| Ctrl or Cmd + Home/End | start/end of the text |
+| Shift + any movement | select (shown inverted) |
+| Cmd-A | select everything |
+| Backspace, Delete | delete before/at the cursor, or the selection |
+| Option or Ctrl + Backspace/Delete | delete a word left/right |
+| Cmd-X, Cmd-C, Cmd-V | cut, copy, paste through the OS clipboard (shared with AlphaWord) |
+| Cmd-Z | undo the last edit (one level; a run of typing or deleting counts as one) |
+| Find (F11) | type the search text on the status row; Enter finds the next place (wraps), again for the next; Esc or Find ends |
+| Cmd-I | word and character count on the status row |
 | File 1 - File 8 | save the file and open another |
 | Cmd-L | switch the layout between Swedish and US |
 | Cmd-K | the computer's layout for Send over USB: Swedish or US |
@@ -115,6 +124,30 @@ sent as presses of the modifier keys themselves (Left Shift $08, Ctrl $4D,
 Option $26 = HID Left Alt). The OS copies reply-3 events into a small stack
 queue, so the editor sends them in chunks.
 
+## Editing features
+
+All in `editor_core.c` (host-tested in `test/editor_core_test.cpp`), the
+applet only maps keys and draws:
+
+- **Selection**: an anchor and the cursor (`editorSelectStart` before a
+  shifted movement, `editorSelectNone` before another one). Typing replaces
+  it, Backspace/Delete remove it. The applet inverts the selected cells with
+  `RasterOp` (service 19, `NEO_ROP_INVERT`; text cells are 6 × 16 pixels,
+  column 1 at x = 12) after drawing the rows, and hides the cursor meanwhile.
+- **Words**: letters, digits and the Latin-1 letters; Option or Ctrl moves
+  and deletes by words.
+- **Clipboard**: the OS clipboard (`ClipboardSet` 131, `ClipboardGet` 132,
+  `ClipboardGetLength` 135), so text moves between AlphaWord and the editor
+  both ways (test `applet_editor_clipboard`). Paste uses plain mode, because
+  AlphaWord's raw clipboard holds formatting codes (a raw "abc" is 15 bytes).
+  It needs no buffer of its own: the text is read into the free space after
+  the file and rotated into place (`editorInsertFromTail`).
+- **Undo**: one level in a 1 KiB buffer (`editorSetUndoBuffer`). An edit that
+  removes more than that cannot be undone (status "Nothing to undo").
+- **Find**: case-insensitive for ASCII and Latin-1, from the cursor or after
+  the selection, wrapping around; the match is selected.
+- RAM: 16 KiB text, 1 KiB undo, about 40 bytes for Find and the counts.
+
 ## How it gets the keys
 
 The OS's event loop normally translates typing keys with its own layout and
@@ -150,6 +183,10 @@ applet (`$417B50`). The Applets key never reaches the applet.
 - `applet_editor_files`: "ett" in File 1, File 2 key, "tva", Esc; the
   `--files` listing must show both texts in matneo Edit's folder. Saves the
   state (RAM and flash) with `--save-state`.
+- `applet_editor_find`: Find "ett" twice; the second "ett" is selected
+  (`test/expected/editor-find.png`).
+- `applet_editor_clipboard`: "abc" copied in AlphaWord is pasted into the
+  editor (`test/expected/editor-clipboard.png`).
 - `applet_editor_send_swedish`: types "smörgås @ 1+1=2", plugs the USB cable
   in and presses Send; `tools/hid_decode.py` decodes the keyboard reports as a
   Swedish Windows computer and must get the same text.

@@ -21,6 +21,14 @@ void editorInit(Editor *editor, char *buffer, uint32_t capacity, int columns, in
     editor->rows = rows < 1 ? 1 : rows;
     editor->wantedColumn = -1;
     editor->modified = 0;
+    editor->anchor = 0;
+    editor->selecting = 0;
+    editor->undoBuffer = 0;
+    editor->undoCapacity = 0;
+    editor->undoPosition = 0;
+    editor->undoRemoved = 0;
+    editor->undoInserted = 0;
+    editor->undoState = 0;
 }
 
 void editorSetText(Editor *editor, const char *text, uint32_t length) {
@@ -31,6 +39,8 @@ void editorSetText(Editor *editor, const char *text, uint32_t length) {
     editor->top = 0;
     editor->wantedColumn = -1;
     editor->modified = 0;
+    editor->selecting = 0;
+    editor->undoState = 0;
 }
 
 /* ------------------------------------------------------------- line layout */
@@ -103,33 +113,254 @@ static uint32_t previousLineStart(const Editor *editor, uint32_t lineStart) {
 
 /* ------------------------------------------------------------------ editing */
 
-int editorInsert(Editor *editor, char c) {
-    if (editor->length >= editor->capacity) return 0;
-    moveBytes(editor->text + editor->cursor + 1, editor->text + editor->cursor, editor->length - editor->cursor);
-    editor->text[editor->cursor] = c;
-    ++editor->length;
-    ++editor->cursor;
-    editor->wantedColumn = -1;
-    editor->modified = 1;
-    editorScrollToCursor(editor);
-    return 1;
+enum { UNDO_NONE, UNDO_CLOSED, UNDO_TYPING, UNDO_BACKSPACE, UNDO_DELETE };
+
+/* Notes the edit "replace `removed` bytes at `position` by `inserted` new
+ * ones" for undo, before it happens. Runs of typing, Backspace and Delete
+ * grow one record. */
+static void recordUndo(Editor *editor, uint32_t position, uint32_t removed, uint32_t inserted, int kind) {
+    char *buffer = editor->undoBuffer;
+    if (!buffer) return;
+    if (kind == UNDO_TYPING && editor->undoState == UNDO_TYPING && removed == 0 &&
+        position == editor->undoPosition + editor->undoInserted) {
+        editor->undoInserted += inserted;
+        return;
+    }
+    if (kind == UNDO_BACKSPACE && editor->undoState == UNDO_BACKSPACE && editor->undoInserted == 0 &&
+        position + removed == editor->undoPosition && editor->undoRemoved + removed <= editor->undoCapacity) {
+        moveBytes(buffer + removed, buffer, editor->undoRemoved);
+        moveBytes(buffer, editor->text + position, removed);
+        editor->undoRemoved += removed;
+        editor->undoPosition = position;
+        return;
+    }
+    if (kind == UNDO_DELETE && editor->undoState == UNDO_DELETE && editor->undoInserted == 0 &&
+        position == editor->undoPosition && editor->undoRemoved + removed <= editor->undoCapacity) {
+        moveBytes(buffer + editor->undoRemoved, editor->text + position, removed);
+        editor->undoRemoved += removed;
+        return;
+    }
+    if (removed > editor->undoCapacity) {
+        editor->undoState = UNDO_NONE; /* too big to keep */
+        return;
+    }
+    moveBytes(buffer, editor->text + position, removed);
+    editor->undoPosition = position;
+    editor->undoRemoved = removed;
+    editor->undoInserted = inserted;
+    editor->undoState = kind;
 }
 
-int editorBackspace(Editor *editor) {
-    if (editor->cursor == 0) return 0;
-    --editor->cursor;
-    return editorDelete(editor);
-}
-
-int editorDelete(Editor *editor) {
-    if (editor->cursor >= editor->length) return 0;
-    moveBytes(editor->text + editor->cursor, editor->text + editor->cursor + 1, editor->length - editor->cursor - 1);
-    --editor->length;
+/* Replaces `removed` bytes at `position` by `inserted` bytes from `bytes`
+ * (which must not point into the text); the cursor goes after them. */
+static int replaceText(Editor *editor, uint32_t position, uint32_t removed, const char *bytes, uint32_t inserted,
+                       int kind) {
+    if (editor->length - removed + inserted > editor->capacity) return 0;
+    recordUndo(editor, position, removed, inserted, kind);
+    const uint32_t tail = position + removed;
+    moveBytes(editor->text + position + inserted, editor->text + tail, editor->length - tail);
+    moveBytes(editor->text + position, bytes, inserted);
+    editor->length = editor->length - removed + inserted;
+    editor->cursor = position + inserted;
+    editor->selecting = 0;
     editor->wantedColumn = -1;
     editor->modified = 1;
     if (editor->top > editor->cursor) editor->top = editorLineStartOf(editor, editor->cursor);
     editorScrollToCursor(editor);
     return 1;
+}
+
+int editorSelection(const Editor *editor, uint32_t *start, uint32_t *end) {
+    if (!editor->selecting || editor->anchor == editor->cursor) return 0;
+    const uint32_t anchor = editor->anchor < editor->length ? editor->anchor : editor->length;
+    *start = anchor < editor->cursor ? anchor : editor->cursor;
+    *end = anchor < editor->cursor ? editor->cursor : anchor;
+    return 1;
+}
+
+void editorSelectStart(Editor *editor) {
+    if (!editor->selecting) {
+        editor->anchor = editor->cursor;
+        editor->selecting = 1;
+    }
+}
+
+void editorSelectNone(Editor *editor) {
+    editor->selecting = 0;
+}
+
+void editorSelectAll(Editor *editor) {
+    editor->anchor = 0;
+    editor->selecting = 1;
+    editor->cursor = editor->length;
+    editor->wantedColumn = -1;
+    editorScrollToCursor(editor);
+}
+
+int editorDeleteSelection(Editor *editor) {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    if (!editorSelection(editor, &start, &end)) return 0;
+    return replaceText(editor, start, end - start, editor->text, 0, UNDO_CLOSED);
+}
+
+int editorInsert(Editor *editor, char c) {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    if (editorSelection(editor, &start, &end)) return replaceText(editor, start, end - start, &c, 1, UNDO_TYPING);
+    return replaceText(editor, editor->cursor, 0, &c, 1, UNDO_TYPING);
+}
+
+int editorBackspace(Editor *editor) {
+    if (editorDeleteSelection(editor)) return 1;
+    if (editor->cursor == 0) return 0;
+    return replaceText(editor, editor->cursor - 1, 1, editor->text, 0, UNDO_BACKSPACE);
+}
+
+int editorDelete(Editor *editor) {
+    if (editorDeleteSelection(editor)) return 1;
+    if (editor->cursor >= editor->length) return 0;
+    return replaceText(editor, editor->cursor, 1, editor->text, 0, UNDO_DELETE);
+}
+
+/* Reverses text[from, to). */
+static void reverseBytes(char *text, uint32_t from, uint32_t to) {
+    while (from + 1 < to) {
+        const char c = text[from];
+        text[from++] = text[--to];
+        text[to] = c;
+    }
+}
+
+int editorInsertFromTail(Editor *editor, uint32_t count) {
+    editorDeleteSelection(editor);
+    if (count == 0 || editor->length + count > editor->capacity) return 0;
+    const uint32_t position = editor->cursor;
+    /* The new bytes are at [length, length + count): rotate them to the cursor. */
+    reverseBytes(editor->text, position, editor->length);
+    reverseBytes(editor->text, editor->length, editor->length + count);
+    reverseBytes(editor->text, position, editor->length + count);
+    if (editor->undoBuffer) {
+        if (editor->undoState == UNDO_CLOSED && editor->undoInserted == 0 && editor->undoPosition == position) {
+            editor->undoInserted = count; /* the selection it replaced */
+        }
+        else {
+            editor->undoPosition = position;
+            editor->undoRemoved = 0;
+            editor->undoInserted = count;
+            editor->undoState = UNDO_CLOSED;
+        }
+    }
+    editor->length += count;
+    editor->cursor = position + count;
+    editor->selecting = 0;
+    editor->wantedColumn = -1;
+    editor->modified = 1;
+    editorScrollToCursor(editor);
+    return 1;
+}
+
+void editorSetUndoBuffer(Editor *editor, char *buffer, uint32_t capacity) {
+    editor->undoBuffer = buffer;
+    editor->undoCapacity = buffer ? capacity : 0;
+    editor->undoState = UNDO_NONE;
+}
+
+int editorCanUndo(const Editor *editor) {
+    return editor->undoBuffer && editor->undoState != UNDO_NONE;
+}
+
+int editorUndo(Editor *editor) {
+    if (!editorCanUndo(editor)) return 0;
+    const uint32_t position = editor->undoPosition;
+    const uint32_t removed = editor->undoRemoved;
+    const uint32_t inserted = editor->undoInserted;
+    if (position + inserted > editor->length || editor->length - inserted + removed > editor->capacity) {
+        editor->undoState = UNDO_NONE;
+        return 0;
+    }
+    const uint32_t tail = position + inserted;
+    moveBytes(editor->text + position + removed, editor->text + tail, editor->length - tail);
+    moveBytes(editor->text + position, editor->undoBuffer, removed);
+    editor->length = editor->length - inserted + removed;
+    editor->cursor = position + removed;
+    editor->selecting = 0;
+    editor->undoState = UNDO_NONE;
+    editor->wantedColumn = -1;
+    editor->modified = 1;
+    if (editor->top > editor->cursor) editor->top = editorLineStartOf(editor, editor->cursor);
+    editorScrollToCursor(editor);
+    return 1;
+}
+
+/* Letters and digits, including the Latin-1 letters. */
+static int isWordByte(uint8_t c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= 0xC0 && c != 0xD7 && c != 0xF7);
+}
+
+static uint32_t wordLeftOf(const Editor *editor, uint32_t offset) {
+    while (offset > 0 && !isWordByte((uint8_t)editor->text[offset - 1])) --offset;
+    while (offset > 0 && isWordByte((uint8_t)editor->text[offset - 1])) --offset;
+    return offset;
+}
+
+static uint32_t wordRightOf(const Editor *editor, uint32_t offset) {
+    while (offset < editor->length && isWordByte((uint8_t)editor->text[offset])) ++offset;
+    while (offset < editor->length && !isWordByte((uint8_t)editor->text[offset])) ++offset;
+    return offset;
+}
+
+int editorDeleteWordLeft(Editor *editor) {
+    if (editorDeleteSelection(editor)) return 1;
+    const uint32_t start = wordLeftOf(editor, editor->cursor);
+    if (start == editor->cursor) return 0;
+    return replaceText(editor, start, editor->cursor - start, editor->text, 0, UNDO_CLOSED);
+}
+
+int editorDeleteWordRight(Editor *editor) {
+    if (editorDeleteSelection(editor)) return 1;
+    const uint32_t end = wordRightOf(editor, editor->cursor);
+    if (end == editor->cursor) return 0;
+    return replaceText(editor, editor->cursor, end - editor->cursor, editor->text, 0, UNDO_CLOSED);
+}
+
+static uint8_t foldCase(uint8_t c) {
+    if ((c >= 'A' && c <= 'Z') || (c >= 0xC0 && c <= 0xDE && c != 0xD7)) return (uint8_t)(c + 0x20);
+    return c;
+}
+
+int editorFind(Editor *editor, const char *needle, uint32_t length) {
+    if (length == 0 || length > editor->length) return 0;
+    uint32_t start = 0;
+    uint32_t end = 0;
+    const uint32_t from = editorSelection(editor, &start, &end) ? start + 1 : editor->cursor;
+    const uint32_t positions = editor->length - length + 1;
+    for (uint32_t i = 0; i < positions; ++i) {
+        const uint32_t position = (from + i) % positions;
+        uint32_t k = 0;
+        while (k < length && foldCase((uint8_t)editor->text[position + k]) == foldCase((uint8_t)needle[k])) ++k;
+        if (k == length) {
+            editor->anchor = position;
+            editor->selecting = 1;
+            editor->cursor = position + length;
+            editor->wantedColumn = -1;
+            editorScrollToCursor(editor);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+uint32_t editorCountWords(const Editor *editor) {
+    uint32_t words = 0;
+    int inWord = 0;
+    for (uint32_t i = 0; i < editor->length; ++i) {
+        const int word = isWordByte((uint8_t)editor->text[i]);
+        if (word && !inWord) ++words;
+        inWord = word;
+    }
+    return words;
 }
 
 /* ----------------------------------------------------------------- movement */
@@ -142,6 +373,18 @@ void editorLeft(Editor *editor) {
 
 void editorRight(Editor *editor) {
     if (editor->cursor < editor->length) ++editor->cursor;
+    editor->wantedColumn = -1;
+    editorScrollToCursor(editor);
+}
+
+void editorWordLeft(Editor *editor) {
+    editor->cursor = wordLeftOf(editor, editor->cursor);
+    editor->wantedColumn = -1;
+    editorScrollToCursor(editor);
+}
+
+void editorWordRight(Editor *editor) {
+    editor->cursor = wordRightOf(editor, editor->cursor);
     editor->wantedColumn = -1;
     editorScrollToCursor(editor);
 }

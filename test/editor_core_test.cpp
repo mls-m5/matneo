@@ -27,6 +27,8 @@ void type(Editor &editor, const std::string &text) {
     for (char c : text) editorInsert(&editor, c == '\n' ? EDITOR_NEWLINE : c);
 }
 
+std::string textOf(const Editor &editor) { return std::string(editor.text, editor.length); }
+
 } // namespace
 
 TEST_SUIT_BEGIN(EditorCore)
@@ -114,6 +116,135 @@ TEST_CASE("Swedish layout puts å ä ö on the keys right of P and L") {
     EXPECT_EQ(layoutCharacter(LAYOUT_US, 0x18), 'a');
     EXPECT_EQ(layoutCharacter(LAYOUT_US, 0x18 | NEO_MOD_KEY_UP), 0);
     EXPECT_EQ(layoutCharacter(LAYOUT_US, 0x4b), 0); // Up arrow
+}
+
+TEST_CASE("word movement and word delete") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 40, 3);
+    type(editor, "one, two  three");
+    editorWordLeft(&editor);
+    EXPECT_EQ(editor.cursor, 10u); // start of "three"
+    editorWordLeft(&editor);
+    EXPECT_EQ(editor.cursor, 5u); // "two"
+    editorWordRight(&editor);
+    EXPECT_EQ(editor.cursor, 10u);
+    EXPECT_TRUE(editorDeleteWordLeft(&editor)); // "two  "
+    EXPECT_EQ(textOf(editor), std::string("one, three"));
+    editorTextStart(&editor);
+    EXPECT_TRUE(editorDeleteWordRight(&editor)); // "one, "
+    EXPECT_EQ(textOf(editor), std::string("three"));
+    EXPECT_EQ(editorCountWords(&editor), 1u);
+}
+
+TEST_CASE("selection with shifted movement: typing replaces it, Backspace deletes it") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 40, 3);
+    type(editor, "hello world");
+    editorSelectStart(&editor);
+    editorWordLeft(&editor);
+    uint32_t start = 0, end = 0;
+    EXPECT_TRUE(editorSelection(&editor, &start, &end));
+    EXPECT_EQ(start, 6u);
+    EXPECT_EQ(end, 11u);
+    type(editor, "there");
+    EXPECT_EQ(textOf(editor), std::string("hello there"));
+    EXPECT_FALSE(editorSelection(&editor, &start, &end));
+    editorSelectAll(&editor);
+    EXPECT_TRUE(editorBackspace(&editor));
+    EXPECT_EQ(editor.length, 0u);
+    // Moving without Shift drops the selection.
+    type(editor, "abc");
+    editorSelectStart(&editor);
+    editorLeft(&editor);
+    editorSelectNone(&editor);
+    editorLeft(&editor);
+    EXPECT_FALSE(editorSelection(&editor, &start, &end));
+    EXPECT_EQ(editor.cursor, 1u);
+}
+
+TEST_CASE("paste from the free tail of the buffer replaces the selection") {
+    char buffer[64];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 40, 3);
+    char undo[32];
+    editorSetUndoBuffer(&editor, undo, sizeof undo);
+    type(editor, "one two three");
+    editor.cursor = 4;
+    editorSelectStart(&editor);
+    editorWordRight(&editor); // "two "
+    // The caller writes the clipboard after the text, then inserts it.
+    const std::string clip = "2 ";
+    editorDeleteSelection(&editor);
+    for (size_t i = 0; i < clip.size(); ++i) buffer[editor.length + i] = clip[i];
+    EXPECT_TRUE(editorInsertFromTail(&editor, static_cast<uint32_t>(clip.size())));
+    EXPECT_EQ(textOf(editor), std::string("one 2 three"));
+    EXPECT_EQ(editor.cursor, 6u);
+    // One undo restores the replaced word.
+    EXPECT_TRUE(editorUndo(&editor));
+    EXPECT_EQ(textOf(editor), std::string("one two three"));
+}
+
+TEST_CASE("undo: a typing run, a Backspace run, a Delete run, a replaced selection") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 40, 3);
+    EXPECT_FALSE(editorCanUndo(&editor)); // no buffer
+    char undo[16];
+    editorSetUndoBuffer(&editor, undo, sizeof undo);
+    type(editor, "abc def");
+    EXPECT_TRUE(editorUndo(&editor));
+    EXPECT_EQ(editor.length, 0u);
+    EXPECT_FALSE(editorUndo(&editor)); // one level
+    type(editor, "abc def");
+    editorBackspace(&editor);
+    editorBackspace(&editor);
+    EXPECT_EQ(textOf(editor), std::string("abc d"));
+    EXPECT_TRUE(editorUndo(&editor));
+    EXPECT_EQ(textOf(editor), std::string("abc def"));
+    EXPECT_EQ(editor.cursor, 7u);
+    editorTextStart(&editor);
+    editorDelete(&editor);
+    editorDelete(&editor);
+    EXPECT_EQ(textOf(editor), std::string("c def"));
+    EXPECT_TRUE(editorUndo(&editor));
+    EXPECT_EQ(textOf(editor), std::string("abc def"));
+    editorSelectAll(&editor);
+    type(editor, "xy");
+    EXPECT_EQ(textOf(editor), std::string("xy"));
+    EXPECT_TRUE(editorUndo(&editor));
+    EXPECT_EQ(textOf(editor), std::string("abc def"));
+    // Removing more than the undo buffer holds cannot be undone.
+    type(editor, " 0123456789abcdef");
+    editorSelectAll(&editor);
+    editorDeleteSelection(&editor);
+    EXPECT_FALSE(editorCanUndo(&editor));
+}
+
+TEST_CASE("find: case-insensitive, after the cursor, wrapping, selects the match") {
+    char buffer[256];
+    Editor editor;
+    editorInit(&editor, buffer, sizeof buffer, 40, 3);
+    type(editor, "Ett tv\xe5 ETT \xc5");
+    editorTextStart(&editor);
+    EXPECT_TRUE(editorFind(&editor, "ett", 3));
+    uint32_t start = 0, end = 0;
+    EXPECT_TRUE(editorSelection(&editor, &start, &end));
+    EXPECT_EQ(start, 0u);
+    EXPECT_TRUE(editorFind(&editor, "ett", 3)); // the next one
+    editorSelection(&editor, &start, &end);
+    EXPECT_EQ(start, 8u);
+    EXPECT_TRUE(editorFind(&editor, "ett", 3)); // wraps to the first
+    editorSelection(&editor, &start, &end);
+    EXPECT_EQ(start, 0u);
+    EXPECT_TRUE(editorFind(&editor, "\xe5", 1)); // \xe5 finds \xe5 and \xc5
+    editorSelection(&editor, &start, &end);
+    EXPECT_EQ(start, 6u);
+    EXPECT_TRUE(editorFind(&editor, "\xe5", 1));
+    editorSelection(&editor, &start, &end);
+    EXPECT_EQ(start, 12u);
+    EXPECT_FALSE(editorFind(&editor, "four", 4));
 }
 
 TEST_CASE("layoutKeysFor: characters to key events for the computer's layout") {

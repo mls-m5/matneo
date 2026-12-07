@@ -22,6 +22,7 @@
     neo_syscall 10, SaveScreen
     neo_syscall 11, RestoreScreen
     neo_syscall 12, PutString
+    neo_syscall 19, RasterOp
     neo_syscall 34, _neo_WaitForKey
     neo_syscall 37, _neo_GetKey
     neo_syscall 38, DrainKeyBuffer
@@ -50,5 +51,8 @@
     neo_syscall 125, FileAccessTag
     neo_syscall 126, FileFindByTag
     neo_syscall 127, FileResolveId
+    neo_syscall 131, ClipboardSet
+    neo_syscall 132, ClipboardGet
+    neo_syscall 135, ClipboardGetLength
 
     .section .note.GNU-stack,"",@progbits

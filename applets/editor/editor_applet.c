@@ -27,7 +27,12 @@ static const uint8_t fileKeys[fileCount] = {NEO_KEY_FILE_1, NEO_KEY_FILE_2, NEO_
                                             NEO_KEY_FILE_5, NEO_KEY_FILE_6, NEO_KEY_FILE_7, NEO_KEY_FILE_8};
 
 static char text[textCapacity];
+static char undoBuffer[1024]; /* one level of undo (editor_core.c) */
 static Editor editor;
+static int finding = 0;                   /* the Find key: typing the search text */
+static char findText[32];
+static int findLength = 0;
+static char countText[40];                /* "123 words, 4567 characters" */
 static KeyboardLayout layout = LAYOUT_SWEDISH;
 static int started = 0;
 static int savedReleaseEvents = 0;
@@ -134,6 +139,18 @@ static int appendNumber(char *to, int at, uint32_t value) {
 static void drawStatus(void) {
     char line[screenColumns + 1];
     int at = 0;
+    if (finding) {
+        at = append(line, at, "Find: ");
+        for (int i = 0; i < findLength && at < screenColumns; ++i) line[at++] = findText[i];
+        at = append(line, at, statusMessage ? "  " : "");
+        if (statusMessage) at = append(line, at, statusMessage);
+        statusMessage = 0;
+        while (at < screenColumns) line[at++] = ' ';
+        line[screenColumns] = 0;
+        SetCursor(statusRow, 1, NEO_CURSOR_HIDE);
+        PutStringRaw(line);
+        return;
+    }
     at = append(line, at, "File ");
     at = appendNumber(line, at, (uint32_t)currentFile + 1);
     at = append(line, at, editor.modified ? "* " : "  ");
@@ -157,30 +174,153 @@ static void drawStatus(void) {
     PutStringRaw(line);
 }
 
+/* The selection, inverted on the drawn rows (text cells are 6 x 16 pixels,
+ * column 1 at x = 12). */
+static void drawSelection(void) {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    if (!editorSelection(&editor, &start, &end)) return;
+    uint32_t line = editor.top;
+    for (int row = 0; row < textRows && line <= editor.length; ++row) {
+        const uint32_t length = editorLineLength(&editor, line);
+        const uint32_t from = start > line ? start : line;
+        const uint32_t to = end < line + length ? end : line + length;
+        if (from < to) {
+            RasterOp(12 + 6 * (from - line), 16 * (uint32_t)row, 6 * (to - from), 16, 0, NEO_ROP_INVERT);
+        }
+        line = editorNextLine(&editor, line);
+    }
+}
+
 static void draw(void) {
     /* Hide the cursor first: hiding it later would restore the old cell. */
     SetCursorMode(NEO_CURSOR_HIDE);
     editorScrollToCursor(&editor);
     editorDraw(&editor, drawRow, 0);
+    drawSelection();
     drawStatus();
+    if (finding) {
+        SetCursor(statusRow, (uint32_t)(7 + findLength), NEO_CURSOR_SHOW);
+        return;
+    }
+    uint32_t start = 0;
+    uint32_t end = 0;
+    if (editorSelection(&editor, &start, &end)) return; /* the inverted text shows where */
     int row = 0;
     int column = 0;
     editorCursorCell(&editor, &row, &column);
     SetCursor((uint32_t)row + 1, (uint32_t)column + 1, NEO_CURSOR_SHOW);
 }
 
+/* Cut, copy and paste go through the OS clipboard, shared with AlphaWord. */
+static void copySelection(int cut) {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    if (!editorSelection(&editor, &start, &end)) return;
+    if (ClipboardSet(text + start, end - start, 1) < 0) {
+        statusMessage = "Clipboard full";
+        return;
+    }
+    if (cut) editorDeleteSelection(&editor);
+}
+
+static void paste(void) {
+    editorDeleteSelection(&editor);
+    /* Plain text: AlphaWord's clipboard holds formatting codes. Older OS
+     * versions may write up to the raw length in plain mode (betawise
+     * os3k_file.h), so there must be room for that too. */
+    const uint32_t raw = ClipboardGetLength(NEO_CLIPBOARD_RAW);
+    const uint32_t length = ClipboardGetLength(NEO_CLIPBOARD_PLAIN);
+    if (length == 0) return;
+    if ((raw > length ? raw : length) > textCapacity - editor.length) {
+        statusMessage = "No room to paste";
+        return;
+    }
+    /* Read into the free space after the text, then move it to the cursor. */
+    const int32_t read = ClipboardGet(text + editor.length, length, NEO_CLIPBOARD_PLAIN);
+    if (read > 0) editorInsertFromTail(&editor, (uint32_t)read);
+}
+
+/* The Find key: the status row takes the search text, Enter finds the next
+ * place (and again), Esc ends. */
+static void handleFindKey(uint16_t event) {
+    const uint8_t key = (uint8_t)event;
+    if (key == NEO_KEY_ESC || key == NEO_KEY_FIND) {
+        finding = 0;
+    }
+    else if (key == NEO_KEY_ENTER) {
+        if (!editorFind(&editor, findText, (uint32_t)findLength)) statusMessage = "not found";
+    }
+    else if (key == NEO_KEY_BACKSPACE) {
+        if (findLength) --findLength;
+    }
+    else {
+        const uint8_t c = layoutCharacter(layout, event);
+        if (c && c != '\r' && findLength < (int)sizeof findText) findText[findLength++] = (char)c;
+    }
+    draw();
+}
+
+static void showCounts(void) {
+    int at = appendNumber(countText, 0, editorCountWords(&editor));
+    at = append(countText, at, " words, ");
+    at = appendNumber(countText, at, editor.length);
+    at = append(countText, at, " characters");
+    countText[at < (int)sizeof countText ? at : (int)sizeof countText - 1] = 0;
+    statusMessage = countText;
+}
+
+/* Logical key codes of letters used with Cmd. */
+enum { keyA = 0x18, keyC = 0x41, keyI = 0x1C, keyK = 0x12, keyL = 0x13, keyV = 0x44, keyX = 0x42, keyZ = 0x43 };
+
 /* Handles a key event; returns NEO_REPLY_LEAVE to leave the applet. */
 static uint32_t handleKey(uint16_t event) {
     if (event & NEO_MOD_KEY_UP) return NEO_REPLY_NONE;
-    const uint8_t key = (uint8_t)event;
-    if ((event & NEO_MOD_CMD) && key == 0x13) { /* Cmd-L */
-        layout = (KeyboardLayout)((layout + 1) % LAYOUT_COUNT);
-        draw();
+    if (finding) {
+        handleFindKey(event);
         return NEO_REPLY_NONE;
     }
-    if ((event & NEO_MOD_CMD) && key == 0x12) { /* Cmd-K: the computer's layout for Send */
-        pcLayout = (KeyboardLayout)((pcLayout + 1) % LAYOUT_COUNT);
-        statusMessage = pcLayout == LAYOUT_SWEDISH ? "Send for a Swedish PC" : "Send for a US PC";
+    const uint8_t key = (uint8_t)event;
+    const int shift = (event & NEO_MOD_SHIFT) != 0;
+    const int word = (event & (NEO_MOD_OPTION | NEO_MOD_CTRL)) != 0; /* Option or Ctrl: by words */
+    if (event & NEO_MOD_CMD) {
+        switch (key) {
+        case keyL:
+            layout = (KeyboardLayout)((layout + 1) % LAYOUT_COUNT);
+            break;
+        case keyK: /* the computer's layout for Send */
+            pcLayout = (KeyboardLayout)((pcLayout + 1) % LAYOUT_COUNT);
+            statusMessage = pcLayout == LAYOUT_SWEDISH ? "Send for a Swedish PC" : "Send for a US PC";
+            break;
+        case keyX:
+        case keyC:
+            copySelection(key == keyX);
+            break;
+        case keyV:
+            paste();
+            break;
+        case keyZ:
+            if (!editorUndo(&editor)) statusMessage = "Nothing to undo";
+            break;
+        case keyA:
+            editorSelectAll(&editor);
+            break;
+        case keyI:
+            showCounts();
+            break;
+        case NEO_KEY_HOME:
+            if (shift) editorSelectStart(&editor);
+            else editorSelectNone(&editor);
+            editorTextStart(&editor);
+            break;
+        case NEO_KEY_END:
+            if (shift) editorSelectStart(&editor);
+            else editorSelectNone(&editor);
+            editorTextEnd(&editor);
+            break;
+        default:
+            return NEO_REPLY_NONE;
+        }
         draw();
         return NEO_REPLY_NONE;
     }
@@ -196,31 +336,30 @@ static uint32_t handleKey(uint16_t event) {
     case NEO_KEY_ESC:
         saveFile();
         return NEO_REPLY_LEAVE;
+    case NEO_KEY_FIND:
+        finding = 1;
+        break;
     case NEO_KEY_LEFT:
-        editorLeft(&editor);
-        break;
     case NEO_KEY_RIGHT:
-        editorRight(&editor);
-        break;
     case NEO_KEY_UP:
-        editorUp(&editor);
-        break;
     case NEO_KEY_DOWN:
-        editorDown(&editor);
-        break;
     case NEO_KEY_HOME:
-        if (event & NEO_MOD_CMD) editorTextStart(&editor);
-        else editorLineStart(&editor);
-        break;
     case NEO_KEY_END:
-        if (event & NEO_MOD_CMD) editorTextEnd(&editor);
-        else editorLineEnd(&editor);
+        /* Shift extends the selection, other movement drops it. */
+        if (shift) editorSelectStart(&editor);
+        else editorSelectNone(&editor);
+        if (key == NEO_KEY_LEFT) word ? editorWordLeft(&editor) : editorLeft(&editor);
+        else if (key == NEO_KEY_RIGHT) word ? editorWordRight(&editor) : editorRight(&editor);
+        else if (key == NEO_KEY_UP) editorUp(&editor);
+        else if (key == NEO_KEY_DOWN) editorDown(&editor);
+        else if (key == NEO_KEY_HOME) (event & NEO_MOD_CTRL) ? editorTextStart(&editor) : editorLineStart(&editor);
+        else (event & NEO_MOD_CTRL) ? editorTextEnd(&editor) : editorLineEnd(&editor);
         break;
     case NEO_KEY_BACKSPACE:
-        editorBackspace(&editor);
+        word ? editorDeleteWordLeft(&editor) : editorBackspace(&editor);
         break;
     case NEO_KEY_DELETE:
-        editorDelete(&editor);
+        word ? editorDeleteWordRight(&editor) : editorDelete(&editor);
         break;
     case NEO_KEY_TAB:
         editorInsert(&editor, ' ');
@@ -324,6 +463,7 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
     case MSG_SETFOCUS:
         if (!started) {
             editorInit(&editor, text, textCapacity, screenColumns, textRows);
+            editorSetUndoBuffer(&editor, undoBuffer, sizeof undoBuffer);
             /* Create the eight files at once, as AlphaWord does, so file
              * transfer tools see them all. */
             for (int slot = 0; slot < fileCount; ++slot) findOrCreateFile(slot);
