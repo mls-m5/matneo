@@ -282,6 +282,12 @@ if(EMSCRIPTEN)
                 "${site_dir}" "${MATNEO_DUMP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
             set_tests_properties(web_page PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 ENVIRONMENT
                 "MATNEO_CHROME=$ENV{MATNEO_CHROME};LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH};NODE_PATH=$ENV{NODE_PATH};FONTCONFIG_FILE=$ENV{FONTCONFIG_FILE}")
+            # Two tabs beam File 1 with Beamer over BroadcastChannel (test/web/infrared_page_test.mjs).
+            add_test(NAME web_page_infrared COMMAND "${NODE_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/test/web/infrared_page_test.mjs"
+                "${site_dir}" "${MATNEO_DUMP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+            set_tests_properties(web_page_infrared PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 ENVIRONMENT
+                "MATNEO_CHROME=$ENV{MATNEO_CHROME};LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH};NODE_PATH=$ENV{NODE_PATH};FONTCONFIG_FILE=$ENV{FONTCONFIG_FILE}")
         endif()
     endif()
 endif()
