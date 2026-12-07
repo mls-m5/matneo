@@ -175,7 +175,7 @@ kb.setLayout('sv');                                          // or 'us' (default
 
 Two tabs or windows of the page (same origin) can beam to each other, for example with
 Beamer or IR Terminal, as two Neos facing each other ([infrared.md](infrared.md#two-browser-tabs-webinfraredjs)).
-The page loads `web/infrared.js` (copied to `site/`) and uses its API:
+The page loads `web/infrared.js` (copied to `build-web/`) and uses its API:
 
 ```js
 MatneoInfrared.start(Module);      // once the module is ready
@@ -199,6 +199,10 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
   - Browsers slow down timers and requestAnimationFrame in background tabs. Put the two
     tabs side by side in two windows so both keep running in real time.
   - Every tab with IR on receives, so open only the two that should talk.
+  - Both tabs share IndexedDB, so the same firmware and the same `/neo/neo.state`. A tab
+    opened while another runs boots from the state the first one saved last. The OS can then
+    ask for a restart ("Your AlphaSmart needs to be restarted"), and the two tabs overwrite
+    each other's state when they save.
 
 ## How the C++ side differs (`__EMSCRIPTEN__`)
 
@@ -245,3 +249,21 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
 - `app.js` and `keyboard.js` are checked with `node --check`.
 - `web_infrared` (native and web ctest, needs Node) runs `web/infrared.js` in three Node VM
   contexts with a fake module and checks delivery between them.
+- `web_page_infrared` beams between two tabs of the page (`test/web/infrared_page_test.mjs`).
+  It is added and skipped under the same conditions as `web_page`.
+  - Both tabs are opened on the setup screen first and the files are uploaded to both at
+    once, so neither boots from the other's saved state.
+  - Both turn on the Infrared switch under Ports.
+  - Then it runs the steps of the native `ir_beam`, by each Neo's own clock:
+    - A types `hello beam` and sends File 1 with Beamer.
+    - B receives it into File 1 and opens it in AlphaWord.
+    - The page sorts applets by file name, so Beamer is the second menu entry.
+  - It checks that both sides counted received bytes (`irReceived`; IrLAP talks both ways)
+    and that `hello beam` is in B's WebAssembly memory (B never typed it).
+  - It saves `.tmp/build-web/infrared-a.png` and `infrared-b.png` (the LCDs).
+  - `MATNEO_PAGE_TEST_STEPS=1` also saves the LCD after every key (`steps-a-NN.png`,
+    `steps-b-NN.png`).
+  - The browser runs with background throttling turned off, so both tabs run in real time.
+- `test/web/page_helpers.mjs` has the shared parts for new page tests: requirements
+  (exit 77), the HTTP server, the browser launch, opening and starting a page, and keys by
+  HID usage on the Neo's clock.

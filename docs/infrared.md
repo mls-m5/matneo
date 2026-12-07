@@ -181,5 +181,6 @@ The web page beams to other tabs and windows of the same origin
 |---|---|
 | `test/machine_test.cpp` | baud rates for the OS's register values, TX FIFO draining and status bits, TX interrupts, flush on TXEN off, receive gating and OLD DATA |
 | `test/ir_link_test.cpp` | delivery both ways after one character time, loss on baud mismatch or receiver off, chaining of callbacks, `IrReceiver`'s pacing, the Unix socket transport and its pacing |
+| `web_page_infrared` (web ctest, headless Chrome, needs the dumps) | two tabs of the real page: Beamer sends File 1 from A, B receives it and shows it in AlphaWord ([web.md](web.md#test)) |
 | `web_infrared` (ctest, Node) | `web/infrared.js` between three tabs in Node VM contexts: delivery, no echo of a tab's own bytes, nothing while off |
 | `ir_beam` (ctest, needs the dumps) | the complete Beamer transfer above, checked through B's RAM and screen |
