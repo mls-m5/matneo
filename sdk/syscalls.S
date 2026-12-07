@@ -22,6 +22,7 @@
     neo_syscall 10, SaveScreen
     neo_syscall 11, RestoreScreen
     neo_syscall 12, PutString
+    neo_syscall 18, DrawBitmap
     neo_syscall 19, RasterOp
     neo_syscall 34, _neo_WaitForKey
     neo_syscall 37, _neo_GetKey
@@ -29,11 +30,21 @@
     neo_syscall 39, _neo_IsKeyReady
     neo_syscall 41, ScanKeyboard
     neo_syscall 44, _neo_IsKeyDownNow
+    neo_syscall 45, _neo_IsMatrixKeyDown
     neo_syscall 51, _neo_GetKeyReleaseEvents
     neo_syscall 52, SetKeyReleaseEvents
     neo_syscall 53, SleepCentiseconds
+    neo_syscall 55, GetUptimeSeconds
     neo_syscall 56, GetUptimeCentiseconds
     neo_syscall 57, GetUptimeMilliseconds
+    neo_syscall 72, RefreshBatteryMeasurements
+    neo_syscall 74, GetBatteryDischargePercent
+    neo_syscall 75, GetBatteryMillivolts
+    neo_syscall 93, _neo_IsIdleSleepEnabled
+    neo_syscall 94, SetIdleSleepEnabled
+    neo_syscall 95, _neo_IsAutoPowerOffEnabled
+    neo_syscall 96, SetAutoPowerOffEnabled
+    neo_syscall 97, _neo_GetAutoPowerOffMinutes
     neo_syscall 100, FileSeek
     neo_syscall 101, FileTell
     neo_syscall 102, FileWriteBuffer

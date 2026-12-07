@@ -3,8 +3,9 @@
 
 /* OS services. Each one is a two-byte stub `.word 0xA000 + 4 * n` (an A-line
  * trap the OS dispatches by n), called with the C arguments on the stack.
- * Numbers and meanings are from betawise (os3k/syscall.c and headers, MIT).
- * Rows and columns are one-based; the Neo screen has 8 text rows.
+ * Numbers and meanings are from betawise (os3k/syscall.c and headers, MIT);
+ * docs/applet-api.md says which ones matneo has checked and how. Rows and
+ * columns are one-based; the system font gives 4 rows of 42 columns.
  *
  * ABI note: this gcc (m68k Linux ABI) expects pointer results in A0, the OS
  * returns everything in D0, so services returning pointers need a wrapper.
@@ -27,6 +28,10 @@ void ClearRows(uint32_t firstRow, uint32_t lastRow);      /* 9 */
 void SaveScreen(void);                                    /* 10 */
 void RestoreScreen(void);                                 /* 11 */
 void PutString(const char *text);                         /* 12: handles '\n' */
+/* 18: copies a one-bit bitmap to the LCD at pixel (x, y): `width` bytes per
+ * 8-pixel band, bit 0 = top, a set bit is black; set and clear pixels are
+ * both written. */
+void DrawBitmap(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const uint8_t *bitmap);
 /* 19: a one-bit raster operation on an LCD rectangle (pixels, 264 x 64).
  * NEO_ROP_INVERT needs no bitmap (pass 0). The system font's text cells are
  * 6 x 16 pixels, column 1 at x = 12 (matneo Edit draws selections this way). */
@@ -38,6 +43,7 @@ void DrainKeyBuffer(void);                                /* 38 */
 uint32_t _neo_IsKeyReady(void);                           /* 39 */
 void ScanKeyboard(void); /* 41: one pass of the OS's keyboard scan; can take up to 0.5 s */
 uint32_t _neo_IsKeyDownNow(void);                         /* 44 */
+uint32_t _neo_IsMatrixKeyDown(uint32_t position);         /* 45 */
 uint32_t _neo_GetKeyReleaseEvents(void);                  /* 51 */
 /* 52: with release events on, the OS also queues key releases (event |
  * NEO_KEY_UP) and its event loop passes every key event to the applet as
@@ -45,8 +51,19 @@ uint32_t _neo_GetKeyReleaseEvents(void);                  /* 51 */
  * $417C4C: the loop tests this flag before translating). */
 void SetKeyReleaseEvents(uint32_t enabled);
 void SleepCentiseconds(uint32_t centiseconds);            /* 53 */
+uint32_t GetUptimeSeconds(void);                          /* 55: from the RTC */
 uint32_t GetUptimeCentiseconds(void);                     /* 56 */
-uint32_t GetUptimeMilliseconds(void);                     /* 57 */
+uint32_t GetUptimeMilliseconds(void);                     /* 57: the OS tick (about 1 ms) */
+
+/* Battery and power (docs/hardware.md, Power). */
+void RefreshBatteryMeasurements(void);                    /* 72: measure now */
+uint32_t GetBatteryDischargePercent(void);                /* 74: 0 = full, 100 = empty */
+uint32_t GetBatteryMillivolts(void);                      /* 75 */
+uint32_t _neo_IsIdleSleepEnabled(void);                   /* 93 */
+void SetIdleSleepEnabled(uint32_t enabled);               /* 94: CPU stop when idle */
+uint32_t _neo_IsAutoPowerOffEnabled(void);                /* 95 */
+void SetAutoPowerOffEnabled(uint32_t enabled);            /* 96 */
+uint32_t _neo_GetAutoPowerOffMinutes(void);               /* 97 */
 
 /* Files (services 100-127). Each applet has its own folder of files in the
  * OS's RAM file system; the OS selects it while the applet runs. Ids are
@@ -96,6 +113,14 @@ static inline uint16_t GetKey(int processSpecialKeys) { return (uint16_t)_neo_Ge
 static inline int IsKeyReady(void) { return (uint8_t)_neo_IsKeyReady() != 0; }
 /* True while any key is held, read from the matrix (fast, no queue). */
 static inline int IsKeyDownNow(void) { return (uint8_t)_neo_IsKeyDownNow() != 0; }
+/* A matrix position held now: row (0-15, as in src/keymap.cpp) in the low
+ * nibble, column (0-7) in the high one; e.g. Left = row 5 column 7 = 0x75. */
+static inline int IsMatrixKeyDown(int row, int column) {
+    return (uint8_t)_neo_IsMatrixKeyDown((uint32_t)(column << 4 | row)) != 0;
+}
+static inline int IsAutoPowerOffEnabled(void) { return (uint8_t)_neo_IsAutoPowerOffEnabled() != 0; }
+static inline int IsIdleSleepEnabled(void) { return (uint8_t)_neo_IsIdleSleepEnabled() != 0; }
+static inline int GetAutoPowerOffMinutes(void) { return (uint8_t)_neo_GetAutoPowerOffMinutes(); }
 static inline int GetKeyReleaseEvents(void) { return (uint8_t)_neo_GetKeyReleaseEvents() != 0; }
 
 #endif

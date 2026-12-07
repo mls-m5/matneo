@@ -264,6 +264,8 @@ if(NOT EMSCRIPTEN)
     matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
         applets/editor/keyboard_layout.c)
     matneo_add_applet(irterm applets/irterm/irterm.c applets/editor/keyboard_layout.c)
+    matneo_add_applet(bounce examples/bounce/bounce.c)
+    matneo_add_applet(sdk_check test/applets/sdk_check.c)
     if(MATNEO_APPLET_SDK AND TARGET matneo AND NOT EMSCRIPTEN)
         # The desktop frontend installs our own applets (over USB into a saved state).
         target_compile_definitions(matneo PRIVATE
@@ -345,6 +347,20 @@ if(NOT EMSCRIPTEN)
             --hold 20.5:0.3:Command --press 20.55:V --applet "${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp"
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-clipboard.png")
         set_tests_properties(applet_editor_find applet_editor_clipboard PROPERTIES SKIP_RETURN_CODE 77)
+        # Bounce (examples/bounce): Right held for 0.2 s right after the start
+        # moves the paddle under the first ball: "caught 1".
+        add_test(NAME applet_bounce COMMAND matneo-check --seconds 17.5 --press 2:Y --press 3:Enter
+            --press 13:Applets --press 14:Down --press 14.4:Down --press 14.8:Down --press 15.2:Down
+            --press 15.6:Down --press 16.4:Enter --applet "${CMAKE_CURRENT_BINARY_DIR}/bounce.os3kapp"
+            --hold 16.7:0.2:Right --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/bounce.png")
+        # SDK services (test/applets/sdk_check.c) at 3.8 V with Left held: battery,
+        # auto power-off, SleepCentiseconds against the millisecond tick, file
+        # space, DrawBitmap/RasterOp, IsMatrixKeyDown.
+        add_test(NAME applet_sdk_check COMMAND matneo-check --seconds 19 --press 2:Y --press 3:Enter
+            --press 13:Applets --press 14:Down --press 14.4:Down --press 14.8:Down --press 15.2:Down
+            --press 15.6:Down --press 16.4:Enter --battery 3800 --applet "${CMAKE_CURRENT_BINARY_DIR}/sdk_check.os3kapp"
+            --hold 18:0.4:Left --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/sdk-check.png")
+        set_tests_properties(applet_bounce applet_sdk_check PROPERTIES SKIP_RETURN_CODE 77)
         # Send with the computer's layout (docs/editor.md): "smörgås @ 1+1=2"
         # typed with the Neo's Swedish layout, the USB cable in, Send. A
         # Swedish PC (decoded by tools/hid_decode.py) gets the same text...

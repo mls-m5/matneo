@@ -1,5 +1,8 @@
 # Applet SDK
 
+The reference of every service and message, with how each was checked, is
+[applet-api.md](applet-api.md); it also has "Making a new applet".
+
 Our own SmartApplets for the Neo, built with a stock m68k gcc (no patched
 binutils or compiler). `sdk/` holds the headers, start-up code, OS service
 stubs, a small runtime and the linker script; `tools/neo_applet_pack.py` turns
