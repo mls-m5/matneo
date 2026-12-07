@@ -88,6 +88,7 @@ struct Options {
     bool irLog = false;   // print IR bytes to stderr
     std::vector<std::string> applets; // extra applets to install (--applet, and our own by default)
     bool ownApplets = true;
+    bool extraFonts = false; // --extra-fonts: the font applets in DUMP/extra-fonts
     std::vector<std::pair<int, std::string>> imports; // --import-file N=FILE, sent with Ctrl+Shift+I
     std::string exportDir = ".";                      // --export-dir: where Ctrl+Shift+E writes
     std::vector<std::string> usbInstalls;             // --usb-install FILE, sent with Ctrl+Shift+A
@@ -119,6 +120,8 @@ void usage() {
                   or differs (with a saved state over the emulated USB cable);
                   may be repeated. Our own applets (matneo Edit...) are installed
                   this way by default; --no-own-applets leaves them out.
+  --extra-fonts   also install the font applets in the dump's extra-fonts/
+                  folder, with the Swedish ones (docs/swedish.md)
   --import-file N=FILE  a UTF-8 text file for AlphaWord file N (1-8), sent over
                   USB with Ctrl+Shift+I; may be repeated
   --export-dir DIR  where Ctrl+Shift+E puts its matneo-export-* folder (default .)
@@ -180,6 +183,8 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             options.applets.push_back(argv[++i]);
         } else if (arg == "--no-own-applets") {
             options.ownApplets = false;
+        } else if (arg == "--extra-fonts") {
+            options.extraFonts = true;
         } else if (arg == "--import-file" && hasValue) {
             const std::string value = argv[++i];
             const auto equals = value.find('=');
@@ -589,6 +594,11 @@ private:
             for (const char *path : {MATNEO_OWN_APPLETS}) paths.emplace_back(path);
         }
 #endif
+        if (_options.extraFonts) {
+            std::vector<std::string> skipped;
+            for (const auto &path : firmware::extraFontFiles(_options.dumpDir, &skipped)) paths.push_back(path.string());
+            for (const auto &line : skipped) std::fprintf(stderr, "matneo: extra fonts: skipped %s\n", line.c_str());
+        }
         if (paths.empty()) return;
         const auto data = _session.flash().data();
         auto image = FlashImage::fromData({data.begin(), data.end()});

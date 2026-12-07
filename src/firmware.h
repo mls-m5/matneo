@@ -33,6 +33,14 @@ std::optional<AppletInfo> parseApplet(const std::vector<uint8_t> &image, uint32_
 
 std::vector<uint8_t> readFile(const std::filesystem::path &path);
 
+// The font applets in the backup's extra-fonts/ folder and its "Swedish&Danish
+// fonts" folder, the Swedish ones first (docs/swedish.md). Files that are not
+// applets (SVNeoFontLarge.os3kapp is a macOS alias) and a second applet with an
+// ID already listed (DKNeoFontLarge and SVtech6 are both $7170) are left out and
+// described in `skipped` when given.
+std::vector<std::filesystem::path> extraFontFiles(const std::filesystem::path &backupDir,
+                                                  std::vector<std::string> *skipped = nullptr);
+
 } // namespace firmware
 
 class FlashImage {

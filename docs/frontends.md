@@ -30,6 +30,7 @@ build/matneo --fresh              # start from the firmware files again
 | `--ir-socket PATH` | connects the IR port to another matneo using the same path (Linux; [infrared.md](infrared.md)) |
 | `--ir-log` | prints the bytes sent on the IR port to stderr |
 | `--applet FILE` | a SmartApplet (`.os3kapp`) to install (repeatable); see "Applets" below |
+| `--extra-fonts` | also installs the font applets in `DUMP/extra-fonts/`, Swedish ones included ([swedish.md](swedish.md)) |
 | `--no-own-applets` | leaves out our own applets (matneo Edit, IR Terminal), which are installed by default |
 | `--import-file N=FILE` | a UTF-8 text file for AlphaWord file N, sent with Ctrl+Shift+I (repeatable) |
 | `--export-dir DIR` | where Ctrl+Shift+E creates its `matneo-export-*` folder |
