@@ -45,6 +45,7 @@ Start with the [guide](docs/guide.md). All documentation is in [docs/](docs/): t
 ([file-formats.md](docs/file-formats.md)), the CPU core ([cpu.md](docs/cpu.md)),
 writing applets ([applet-sdk.md](docs/applet-sdk.md), [editor.md](docs/editor.md)),
 infrared ([infrared.md](docs/infrared.md)), USB file transfer
-([usb-transfer.md](docs/usb-transfer.md)), writing Swedish ([swedish.md](docs/swedish.md))
+([usb-transfer.md](docs/usb-transfer.md)), writing Swedish ([swedish.md](docs/swedish.md)), our applets on the real Neo
+([real-neo.md](docs/real-neo.md))
 and the roadmap. Working on the code:
 [AGENTS.md](AGENTS.md).
