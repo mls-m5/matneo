@@ -132,10 +132,14 @@ address (`- $80000000 + A5`), any other value an offset in the image
 Then, and for every other message, it jumps to `ProcessMessage`.
 
 The fixup table comes from the `R_68K_32` relocations that `ld
---emit-relocs` keeps for the RAM sections. The pack tool refuses absolute
-pointers in read-only sections other than the header and crt0 (they could not
-be rebased in flash); `const` pointer tables still work because gcc puts them
-in `.data.rel.ro`, which goes to RAM.
+--emit-relocs` keeps for the RAM sections. The pack tool refuses every other
+absolute address it cannot fix up: a pointer in code or read-only data (flash
+is never patched; only the header and crt0's `_neo_entry` use link-time
+offsets on purpose), and 8- or 16-bit absolute addresses in RAM data.
+Relocations against absolute symbols (linker-script constants) are fine.
+`const` pointer tables still work because gcc puts them in `.data.rel.ro`,
+which goes to RAM; one forced into `.rodata` is refused (ctest
+`applet_pack_rejects_rodata_pointer`, `test/applets/bad_rodata.c`).
 
 The toolchain's libgcc is built for the 68040 (it uses `bsr.l`, an address
 error on the 68000), so the applets are linked with `-nostdlib` and

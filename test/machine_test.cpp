@@ -101,6 +101,94 @@ TEST_CASE("timer 1 on CLK32 raises a level 6 interrupt") {
     EXPECT_EQ(db.interruptVector(6), 0x46);
 }
 
+TEST_CASE("the timer prescaler uses TPRER bits 7-0 only") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    db.write16(dragonball::IMR + 2, 0xfffd);
+    db.write16(dragonball::TPRER1, 0x0100); // bits 15-8 are not used: divide by 1
+    db.write16(dragonball::TCMP1, 9);
+    db.write16(dragonball::TCTL1, 0x0013); // SYSCLK, IRQ enable, enable
+    db.tick(11);
+    EXPECT_EQ(db.interruptLevel(), 6);
+}
+
+TEST_CASE("an edge-mode IRQ1 is cleared by an ISR write even while the pin stays asserted") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    db.write16(dragonball::IMR, 0xfffe); // unmask IRQ1 (bit 16)
+    db.write16(dragonball::ICR, 0x0800); // ET1: edge
+    db.setInterruptInput(dragonball::irqIrq1, true);
+    EXPECT_EQ(db.interruptLevel(), 1);
+    db.write16(dragonball::ISR, 0x0001);
+    EXPECT_EQ(db.interruptLevel(), 0); // no new edge
+    // Level mode: the write has no effect while the pin is asserted.
+    db.write16(dragonball::ICR, 0x0000);
+    db.setInterruptInput(dragonball::irqIrq1, false);
+    db.setInterruptInput(dragonball::irqIrq1, true);
+    db.write16(dragonball::ISR, 0x0001);
+    EXPECT_EQ(db.interruptLevel(), 1);
+    db.setInterruptInput(dragonball::irqIrq1, false);
+    EXPECT_EQ(db.interruptLevel(), 0);
+}
+
+TEST_CASE("INT0 on PD0 follows PDIRQEN, PDPOL and PDIRQEG") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    machine.setPortInput(dragonball::portD, 0xfe); // PD0 low
+    db.write16(dragonball::IMR + 2, 0xfeff);        // unmask INT0 (bit 8)
+    db.write8(dragonball::PDIRQEN, 0x01);
+    EXPECT_EQ(db.interruptLevel(), 0); // PDPOL 0: active high
+    machine.setPortInput(dragonball::portD, 0xff);
+    EXPECT_EQ(db.interruptLevel(), 4);
+    machine.setPortInput(dragonball::portD, 0xfe);
+    EXPECT_EQ(db.interruptLevel(), 0); // level mode follows the pin
+    db.write8(dragonball::PDPOL, 0x01); // active low
+    EXPECT_EQ(db.interruptLevel(), 4);
+    // Edge mode, active high: the rising edge latches until the ISR write.
+    db.write8(dragonball::PDPOL, 0x00);
+    db.write8(dragonball::PDIRQEG, 0x01);
+    machine.setPortInput(dragonball::portD, 0xff);
+    EXPECT_EQ(db.interruptLevel(), 4);
+    machine.setPortInput(dragonball::portD, 0xfe);
+    EXPECT_EQ(db.interruptLevel(), 4); // still latched
+    machine.setPortInput(dragonball::portD, 0xff);
+    db.write16(dragonball::ISR + 2, 0x0100);
+    EXPECT_EQ(db.interruptLevel(), 0); // cleared; the pin is high but there is no new edge
+}
+
+TEST_CASE("the RTC keeps counting while the Neo is off and survives power on") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    auto &db = machine.dragonBall();
+    db.write16(dragonball::RTCTIME, 0x0102); // 01:02:05
+    db.write16(dragonball::RTCTIME + 2, 0x0005);
+    db.write16(dragonball::DAYR, 7);
+    machine.powerOff();
+    for (int i = 0; i < 2100; ++i) machine.step(); // about 1 ms each: a little over 2 s
+    machine.powerOn();
+    EXPECT_EQ(int{db.peek8(dragonball::RTCTIME + 3)}, 7);
+    EXPECT_EQ(int{db.peek8(dragonball::RTCTIME + 1)}, 2);
+    EXPECT_EQ(int{db.peek8(dragonball::DAYR + 1)}, 7);
+}
+
+TEST_CASE("with SCR DMAP set the registers also appear at $00FFF000") {
+    Machine machine;
+    machine.setFlash(flashWithProgram({0x4e71}));
+    machine.reset();
+    EXPECT_EQ(machine.read8(0x00fff000), 0x1c); // SCR at reset, DMAP = 1
+    machine.write8(0x00fff431, 0x5a);           // PGDATA through the mirror
+    EXPECT_EQ(machine.dragonBall().peek8(0x431), 0x5a); // PGDATA
+    machine.write8(0xfffff000, 0x18); // DMAP off
+    EXPECT_TRUE(machine.read8(0x00fff000) != 0x18);
+}
+
 TEST_CASE("UART 2 (IR) receive FIFO and transmit callback") {
     Machine machine;
     machine.setFlash(flashWithProgram({0x4e71}));

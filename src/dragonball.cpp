@@ -153,8 +153,18 @@ DragonBall::DragonBall() {
 }
 
 void DragonBall::reset() {
+    // RTCTIME and DAYR are not changed by a reset (MC68VZ328UM table 3-1:
+    // 0xXXXX00XX, 0x0xxx); the RTC runs on CLK32 from the backup supply.
+    // A new DragonBall (power applied for the first time) starts them at 0.
+    std::array<uint8_t, 4> rtcTime{};
+    std::array<uint8_t, 2> day{};
+    std::copy_n(_registers.begin() + RTCTIME, 4, rtcTime.begin());
+    std::copy_n(_registers.begin() + DAYR, 2, day.begin());
     _registers.fill(0);
     for (const auto &entry : resetValues) _registers[entry.offset] = entry.value;
+    std::copy(rtcTime.begin(), rtcTime.end(), _registers.begin() + RTCTIME);
+    std::copy(day.begin(), day.end(), _registers.begin() + DAYR);
+    _intActive = 0;
     _pending = 0;
     _externalLevel = 0;
     _bootMode = true;
@@ -335,12 +345,10 @@ bool DragonBall::writeSpecial16(uint16_t offset, uint16_t value) {
     switch (offset) {
     case ISR:
     case ISR + 2: {
-        // Write 1 to clear edge-triggered external interrupts.
+        // Write 1 to clear an external interrupt in edge mode (MC68VZ328UM
+        // 9.6.4); level-mode ones follow their pin and are not affected.
         const uint32_t clear = offset == ISR ? uint32_t{value} << 16 : value;
-        constexpr uint32_t edgeSources = (1u << irqIrq1) | (1u << irqIrq2) | (1u << irqIrq3) | (1u << irqIrq6) |
-                                         (1u << irqInt0) | (1u << irqInt1) | (1u << irqInt2) | (1u << irqInt3);
-        _pending &= ~(clear & edgeSources);
-        _pending |= _externalLevel;
+        _pending &= ~(clear & edgeModeSources());
         return true;
     }
     case IPR:
@@ -442,7 +450,22 @@ bool DragonBall::isKnown(uint16_t offset) const {
 
 // --------------------------------------------------------------- interrupts
 
+uint32_t DragonBall::edgeModeSources() const {
+    // ICR ET1/ET2/ET3/ET6 (bits 11..8) and PDIRQEG IQEG3..0 for INT3..0.
+    const uint16_t icr = get16(ICR);
+    uint32_t sources = 0;
+    if (icr & 0x0800) sources |= 1u << irqIrq1;
+    if (icr & 0x0400) sources |= 1u << irqIrq2;
+    if (icr & 0x0200) sources |= 1u << irqIrq3;
+    if (icr & 0x0100) sources |= 1u << irqIrq6;
+    sources |= static_cast<uint32_t>(_registers[PDIRQEG] & 0x0f) << irqInt0;
+    return sources;
+}
+
 void DragonBall::setInterruptInput(int bit, bool active) {
+    // `active` is the asserted state (the caller applies the polarity). Edge
+    // mode latches the assertion until the ISR bit is written; level mode
+    // follows the input.
     const uint32_t mask = 1u << bit;
     if (active) {
         if (!(_externalLevel & mask)) _pending |= mask;
@@ -450,14 +473,7 @@ void DragonBall::setInterruptInput(int bit, bool active) {
     }
     else {
         _externalLevel &= ~mask;
-        // Level-triggered sources follow the input; edge ones stay latched.
-        const uint16_t icr = get16(ICR);
-        bool edge = false;
-        if (bit == irqIrq1) edge = icr & 0x0800;
-        else if (bit == irqIrq2) edge = icr & 0x0400;
-        else if (bit == irqIrq3) edge = icr & 0x0200;
-        else if (bit == irqIrq6) edge = icr & 0x0100;
-        if (!edge) _pending &= ~mask;
+        if (!(edgeModeSources() & mask)) _pending &= ~mask;
     }
     updateInterrupts();
 }
@@ -503,6 +519,28 @@ void DragonBall::updateInterrupts() {
         const uint32_t bit = 1u << (uart ? irqUart2 : irqUart1);
         if (active) _pending |= bit;
         else _pending &= ~bit;
+    }
+
+    // INT3..0 on PD3..0 (MC68VZ328UM 10.4.5.3): enabled by PDIRQEN, active
+    // high when the PDPOL bit is 0 and low when it is 1; PDIRQEG selects edge
+    // mode, where the assertion stays latched until the ISR bit is written.
+    const uint8_t intEnable = _registers[PDIRQEN] & 0x0f;
+    if (intEnable || _intActive) {
+        const uint8_t pins = portInput ? portInput(portD) : 0xff;
+        const uint8_t active = static_cast<uint8_t>((pins ^ _registers[PDPOL]) & intEnable);
+        const uint8_t edge = _registers[PDIRQEG];
+        for (int n = 0; n < 4; ++n) {
+            const uint8_t bit = static_cast<uint8_t>(1u << n);
+            const uint32_t source = 1u << (irqInt0 + n);
+            if (edge & bit) {
+                if ((active & bit) && !(_intActive & bit)) _pending |= source;
+            } else if (active & bit) {
+                _pending |= source;
+            } else if (!(_externalLevel & source)) {
+                _pending &= ~source;
+            }
+        }
+        _intActive = active;
     }
 
     // Keyboard interrupt: a port D input pin enabled in PDKBEN is low.
@@ -553,7 +591,7 @@ void DragonBall::tickTimer(int index, int cycles) {
     if (source == 1) ticks = cycles;
     else if (source == 2) ticks = cycles; // divided by 16 below
     else return;                          // stopped, or CLK32 ticks (counted in tick())
-    int64_t divider = int64_t{get16(base + 2)} + 1;
+    int64_t divider = int64_t{get16(base + 2) & 0xffu} + 1; // TPRER: PRESCALER is bits 7-0
     if (source == 2) divider *= 16;
     _timerPrescale[index] += ticks;
     while (_timerPrescale[index] >= divider) {
@@ -637,7 +675,7 @@ void DragonBall::tick(int cycles) {
             if ((control & 1) && ((control >> 1) & 7) >= 4) {
                 // Same counting as tickTimer with one prescaler input.
                 ++_timerPrescale[index];
-                const int64_t divider = int64_t{get16(base + 2)} + 1;
+                const int64_t divider = int64_t{get16(base + 2) & 0xffu} + 1;
                 if (_timerPrescale[index] >= divider) {
                     _timerPrescale[index] = 0;
                     uint16_t counter = get16(base + 8);
@@ -656,6 +694,16 @@ void DragonBall::tick(int cycles) {
         changed = true;
     }
     if (changed || timerChanged) updateInterrupts();
+}
+
+void DragonBall::tickClock32Only(int cycles) {
+    const int64_t period = _systemClock / clock32;
+    _clock32Accumulator += cycles;
+    while (_clock32Accumulator >= period) {
+        _clock32Accumulator -= period;
+        ++_clock32Ticks;
+        tickRtc();
+    }
 }
 
 void DragonBall::receiveUart(int uart, uint8_t value) {

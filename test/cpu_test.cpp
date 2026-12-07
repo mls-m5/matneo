@@ -140,6 +140,13 @@ TEST_CASE("TRAP under trace is traced: the trace handler runs with the TRAP hand
     EXPECT_EQ(bus.read16(cpu.a(7) + 4), 0x5000);
 }
 
+TEST_CASE("a traced NOP takes 4 + 34 cycles") {
+    RamBus bus;
+    Cpu cpu{bus};
+    traceSetup(bus, cpu, {0x4e71});
+    EXPECT_EQ(cpu.step(), 38);
+}
+
 TEST_CASE("STOP under trace takes the trace exception instead of stopping") {
     RamBus bus;
     Cpu cpu{bus};

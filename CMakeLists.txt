@@ -277,6 +277,13 @@ if(NOT EMSCRIPTEN)
     matneo_add_applet(irterm applets/irterm/irterm.c applets/editor/keyboard_layout.c)
     matneo_add_applet(bounce examples/bounce/bounce.c)
     matneo_add_applet(sdk_check test/applets/sdk_check.c)
+    if(MATNEO_APPLET_SDK AND BUILD_TESTING)
+        # The packer refuses pointers it cannot fix up (test/applets/bad_rodata.c).
+        add_test(NAME applet_pack_rejects_rodata_pointer COMMAND ${CMAKE_COMMAND} -DGCC=${MATNEO_M68K_PREFIX}gcc
+            -DPYTHON=${Python3_EXECUTABLE} -DSDK=${MATNEO_SDK_DIR}
+            -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/test/applets/bad_rodata.c -DOUT=${CMAKE_CURRENT_BINARY_DIR}/bad-rodata
+            "-DCFLAGS=${MATNEO_APPLET_CFLAGS}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_applet_pack_rejects.cmake)
+    endif()
     if(MATNEO_APPLET_SDK AND TARGET matneo AND NOT EMSCRIPTEN)
         # The desktop frontend installs our own applets (over USB into a saved state).
         target_compile_definitions(matneo PRIVATE

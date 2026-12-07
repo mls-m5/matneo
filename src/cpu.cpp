@@ -485,6 +485,7 @@ int Cpu::step() {
         if (trace && !_noTrace && _runState != CpuRunState::Halted) {
             _runState = CpuRunState::Running;
             exception(vectorTrace, _pc);
+            _cycles += 4; // 34 in all: no opcode fetch of its own, unlike the other group 2 exceptions
         }
     }
     catch (const AddressError &error) {
