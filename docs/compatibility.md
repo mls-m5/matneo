@@ -35,7 +35,7 @@ register.
 | Text2Speech Updater UK | 1.5 | data only | Hidden (flag `$01`), gets INIT only; holds word lists, nothing to open | `x_hidden_text2speechupdate_uk` |
 | Wireless File Transfer | 1.1 | not reachable | Hidden; gets INIT only. Its texts ("Wireless file transfer not available on …", "Searching") show it is started by the wireless system | `x_hidden_wirelessfiletransfer` |
 | Wireless Updater | 2.0 | not reachable | Hidden; gets INIT only | `x_hidden_wirelessupdate` |
-| SpellCheck Small UK | 1.0 | **fails** | Same id (`$A005`) as SpellCheck Large, so it replaces it (USB remove, then install). It then rejects every word ("the", "cat", ...) and suggests non-words ("nhe", "Ihe"). See below | — (needs two runs, below) |
+| SpellCheck Small UK | 1.0 | **fails (the applet)** | Same id (`$A005`) as SpellCheck Large, so it replaces it (USB remove, then install). It then rejects every word ("the", "cat", ...) and suggests non-words ("nhe", "Ihe"). The trace comparison below shows the file carries SpellCheck Large's index; SpellCheck Small USA works | — (needs two runs, below) |
 
 The tests `compat_calculator`, `compat_spell_check`, `compat_thesaurus` and
 `compat_mathsfacts` keep four of these screens (`test/expected/compat-*.png`).
@@ -89,9 +89,44 @@ What is known:
 - SpellCheck Large from NEO Manager's folder (a different build from the one
   in the dump) installed the same way works.
 
-Open: an emulator bug in a path only this dictionary uses, or an applet that
-does not work with this OS either. Needs a real Neo or a closer look at the
-dictionary lookup.
+### Trace comparison (Large and Small, word "the")
+
+`matneo-check --break 439C4C --break-skip 1 --trace 30000` stops when the
+check-word message (`$1000001`) returns to the OS, with the whole call in the
+trace (Large about 6000 instructions). The two traces, with addresses inside
+the applet taken relative to its start, are compared instruction by
+instruction:
+
+- Both handlers sit at offset `$381C`. For 3647 instructions both run the same
+  code with the same register values (apart from addresses into their own
+  applet and applet RAM).
+- The word is turned into a key (`3E 00 0A` for "the") without reading the
+  dictionary. The per-length offset table at offset `$479E` (Large 23
+  lengths, Small 13; the 2- and 3-letter regions have the same sizes in both:
+  `$153` and `$5CA` bytes) and a bucket index near the end of the file (entry
+  82, 10 records of 3 bytes) choose a range, which is binary searched.
+- They first differ at `$BD6` (`cmp.b (a3),d0`): the record the search
+  reaches is `3e 00 0a` in Large and `41 30 18` in Small. Small's 3-letter
+  region is sorted, and `3e 00 0a` would come between `3d c3 ff` and
+  `3e 43 ff`. It is not there, or anywhere in the file, so "the" is "not
+  found".
+- The bucket index block (2081 bytes, from 2186 bytes before the end of the
+  file to the "Allow adding" texts) is byte for byte the same in Small and
+  Large, although their word lists differ. Small's suggestions accept
+  non-words ("nhe", "Ihe", "tne"), which fits a letter coding that does not
+  match its word list better than random corruption.
+
+Control: SpellCheck Small USA and Large USA 1.0 from NEO Manager US 3.9.3
+(`Data1.cab` in `NEOManager3_9_3USPC.zip`, LZX; `cabextract -F 'spellcheck_*'`),
+installed the same way, both accept "the cat sat on" and stop at "teh" with
+the right suggestions. The US Small file has its own index block (only 6
+bytes in common with US Large's).
+
+Conclusion: not an emulator bug. matneo runs a Small dictionary correctly,
+and the same instructions on the same data give the right answer for Large.
+The UK Small file (NEO Manager UK 3.9, 2006-2012 copyright string) carries
+SpellCheck Large UK's index block instead of its own, so it cannot find its
+words on a real Neo either. Use SpellCheck Large UK (or the US Small).
 
 ## Wireless (NEO 2 radio)
 

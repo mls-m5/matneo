@@ -9,7 +9,8 @@
 // --screen   write the LCD as a PNG (3x scale) at the end
 // --expect-screen FILE.png  exit 1 unless the LCD at the end equals this PNG
 // --break ADDR   stop in front of the instruction at ADDR (hex, may be repeated) and dump
-//            registers, the last instructions (--trace, default 16) and the stack
+//            registers, the last instructions (--trace, default 16) and the stack;
+//            --break-skip N passes the first N hits
 // --syscalls log every A-line syscall with its name and the first stack arguments
 // --messages log every call of an applet message handler (message, param, status*)
 // --memory ADDR LEN  hex dump at the end (hex values, may be repeated)
@@ -186,6 +187,7 @@ int main(int argc, char **argv) {
     std::vector<double> powerEvents;
     std::vector<std::pair<double, int>> batteryEvents;
     std::vector<uint32_t> breakpoints;
+    int breakSkip = 0; // --break-skip: breakpoint hits to pass before stopping
     std::vector<std::pair<uint32_t, uint32_t>> memoryDumps;
     std::string ramPath;
     std::string saveStatePath;
@@ -214,6 +216,7 @@ int main(int argc, char **argv) {
         else if (arg == "--log" && hasValue) logLimit = std::atoi(argv[++i]);
         else if (arg == "--screen" && hasValue) screenPath = argv[++i];
         else if (arg == "--break" && hasValue) breakpoints.push_back(parseHex(argv[++i]));
+        else if (arg == "--break-skip" && hasValue) breakSkip = std::atoi(argv[++i]);
         else if (arg == "--syscalls") logSyscalls = true;
         else if (arg == "--messages") logMessages = true;
         else if (arg == "--dump-ram" && hasValue) ramPath = argv[++i];
@@ -693,7 +696,8 @@ int main(int argc, char **argv) {
     };
     while (now < seconds) {
         const uint32_t pc = machine.cpu().pc();
-        if (!breakpoints.empty() && tracer.isBreakpoint(pc) && machine.cpu().runState() == CpuRunState::Running) {
+        if (!breakpoints.empty() && tracer.isBreakpoint(pc) && machine.cpu().runState() == CpuRunState::Running &&
+            breakSkip-- <= 0) {
             std::printf("break at $%06X\n", pc);
             stoppedAtBreak = true;
             break;
