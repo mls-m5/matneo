@@ -55,7 +55,8 @@ layouts, infrared messages). The stages are described in
 
 ## Open
 
-- [ ] USB printing (ISP1763A host controller and a printer device).
+- [x] USB printing: the ISP1763A host controller, its internal hub and a virtual printer; F9 prints File 1 to a text file ([docs/usb.md](docs/usb.md)).
+- [x] Swedish Dvorak and Svorak layouts in matneo Edit (typing and Send).
 - [ ] NEO 2 radio (wireless applets).
 - [ ] Try `matneo-usb`, matneo Edit and IR Terminal on the real Neo ([docs/real-neo.md](docs/real-neo.md)).
 - [ ] Try the web build in a real browser.

@@ -20,7 +20,7 @@ register.
 
 | Applet | Version | Result | What was done, notes | Screenshots |
 |---|---|---|---|---|
-| AlphaWord Plus UK | 3.1 | works | Typing, files, clipboard, Find (other tests). Spell check (F10) finds "teh", the suggestion "the" replaces it; Cmd-F10 checks one word, Option-F10 the whole file. **Print (F9) fails**: see below | `aw_spell`, `aw_spell_fix`, `aw_word_check`, `aw_file_check`, `aw_print` |
+| AlphaWord Plus UK | 3.1 | works | Typing, files, clipboard, Find (other tests). Spell check (F10) finds "teh", the suggestion "the" replaces it; Cmd-F10 checks one word, Option-F10 the whole file. Print (F9) works with the virtual USB printer, see below | `aw_spell`, `aw_spell_fix`, `aw_word_check`, `aw_file_check`, `aw_print` |
 | SpellCheck Large UK | 1.0 | works | Used by AlphaWord (F10). Cmd-Option-F10 asks for the master password to turn it off | `aw_spell` |
 | Thesaurus Large UK | 1.0 | works | Ctrl-T in AlphaWord: "big" → categories size(adj), large(adj) → synonyms | `aw_thesaurus` |
 | KAZ Typing Tutor | 3.0 | works | Add a student (name, password twice), log in, lessons menu, "The Basics of KAZ" text pages. Typing exercises not reached | `kaz_student`, `kaz_lesson` |
@@ -55,11 +55,14 @@ host through the ISP1763A:
    power down control `D0h`), switches the port power on in PORTSC1 (`A0h`
    bit 12), waits and expects PORTSC1 = `$1803` (power, J state, connect
    change, connected). Otherwise assertion 2672 in `Usb1763.c`
-   (`$4520C0`). matneo has no host controller and no device on that port,
-   so Print now ends there.
+   (`$4520C0`).
 
-Open: whether a real Neo without a printer shows the same assertion, or
-detects the missing printer earlier.
+Now solved: the ISP1763A's internal hub sits on root port 1, so PORTSC1 always
+shows a connected device on real hardware. matneo models the host controller,
+the hub and a virtual printer, and F9 prints File 1 as a PCL job that is
+saved as text (`matneo-check --printer`, desktop Ctrl+Shift+L). Without a
+printer the OS returns quietly (test `usb_print_no_printer`); details in
+[usb.md](usb.md).
 
 ## SpellCheck Small UK
 

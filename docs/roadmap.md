@@ -28,14 +28,12 @@ Main goals, in order:
 | A1-A4 SDK, applet API, matneo Edit, layouts | done ([applet-sdk.md](applet-sdk.md), [editor.md](editor.md)) |
 | A5 infrared | done: IR link between two emulated Neos (Beamer works), IR Terminal applet ([infrared.md](infrared.md), [ir-terminal.md](ir-terminal.md)) |
 | U1-U4 USB | done against the emulated Neo: keyboard-mode Send, direct mode, files, applet install; `matneo-usb` for a real Neo untested on hardware ([usb.md](usb.md), [usb-transfer.md](usb-transfer.md)) |
-| Stock applets | all run except the wireless ones and Print ([compatibility.md](compatibility.md)) |
+| Stock applets | all run except the wireless ones ([compatibility.md](compatibility.md)) |
+| Printing | F9 prints through the emulated ISP1763A host controller, hub and a virtual printer ([usb.md](usb.md)) |
 | CI | native CTest, applets and web site ([.github/workflows/ci.yml](../.github/workflows/ci.yml)) |
 
 ## Open
 
-- **Printing (F9).** The OS prints as a USB host through the ISP1763A; matneo
-  has no host controller, so Print ends in an OS assertion
-  ([compatibility.md](compatibility.md#print-f9)).
 - **NEO 2 radio.** The wireless applets (Responder, Accelerated Reader,
   Keywords) wait for the radio. The OS's probe on Port E/B/M is documented
   ([compatibility.md](compatibility.md#wireless-neo-2-radio)); the radio's
