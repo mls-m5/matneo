@@ -16,13 +16,16 @@ import sys
 
 RAM_BASE = 0x80000000
 R_68K_32 = 1
+R_68K_16 = 2
+R_68K_8 = 3
+SHN_ABS = 0xFFF1
 SHT_RELA = 4
 SHT_REL = 9
 HEADER_SIZE = 0x94
 SIGNATURE = 0xC0FFEEAD
 FOOTER = 0xCAFEFEED
-# ROM sections where absolute values are link-time offsets by design.
-ROM_ABSOLUTE_OK = (".neo.header", ".text")
+# The header's absolute values (entry point...) are offsets into the applet by design.
+ROM_OFFSETS_OK = (".neo.header",)
 
 
 def fail(message):
@@ -52,6 +55,12 @@ class Elf:
         start = table["offset"] + offset
         return self.data[start:self.data.index(b"\0", start)].decode()
 
+    def symbol_section(self, symtab_index, symbol_index):
+        """Section index of a symbol (SHN_ABS for absolute ones)."""
+        table = self.sections[symtab_index]
+        _, _, _, _, _, shndx = struct.unpack_from(">IIIBBH", self.data, table["offset"] + symbol_index * 16)
+        return shndx
+
     def symbols(self):
         out = {}
         for section in self.sections:
@@ -59,9 +68,10 @@ class Elf:
                 continue
             strings = self.sections[section["link"]]
             for i in range(section["size"] // 16):
-                name, value, _, _, _, _ = struct.unpack_from(">IIIBBH", self.data, section["offset"] + i * 16)
+                name, value, size, _, _, _ = struct.unpack_from(">IIIBBH", self.data, section["offset"] + i * 16)
                 if name:
                     out[self.string(strings, name)] = value
+                    out[self.string(strings, name) + "@size"] = size
         return out
 
 
@@ -87,7 +97,13 @@ def main():
     if len(image) != symbols["_neo_fixups_offset"]:
         fail(f"image ends at {len(image):#x}, expected the fixup table at {symbols['_neo_fixups_offset']:#x}")
 
-    # Pointers in RAM data: the R_68K_32 relocations ld --emit-relocs kept.
+    # Absolute relocations ld --emit-relocs kept. A 32-bit pointer in RAM data
+    # becomes a fixup (crt0 rebases it at MSG_INIT). Anything else absolute
+    # that is not an absolute symbol (a linker-script constant) or a header
+    # field cannot be right at run time: flash code and read-only data are
+    # never patched, and 8/16-bit values cannot hold a rebased address.
+    # crt0's entry code computes the flash base from link-time offsets on purpose.
+    crt0 = range(symbols["_neo_entry"], symbols["_neo_entry"] + symbols.get("_neo_entry@size", 0))
     fixups = []
     for section in elf.sections:
         if section["type"] not in (SHT_RELA, SHT_REL):
@@ -98,14 +114,21 @@ def main():
         entry = 12 if section["type"] == SHT_RELA else 8
         for i in range(section["size"] // entry):
             offset, info = struct.unpack_from(">II", elf.data, section["offset"] + i * entry)
-            if info & 0xff != R_68K_32:
-                continue
+            kind = info & 0xff
+            if kind not in (R_68K_32, R_68K_16, R_68K_8):
+                continue  # PC-relative and GOT relocations need no fixing
+            if elf.symbol_section(section["link"], info >> 8) == SHN_ABS:
+                continue  # a constant (e.g. _neo_image_offset), not an address
             if target["addr"] >= RAM_BASE:
+                if kind != R_68K_32:
+                    fail(f"{8 if kind == R_68K_8 else 16}-bit absolute address in {target['name']} at "
+                         f"{offset:#x}; only 32-bit pointers can be fixed up")
                 if target["name"] != ".got":
                     fixups.append(offset - RAM_BASE)
-            elif not target["name"].startswith(ROM_ABSOLUTE_OK):
-                fail(f"absolute pointer in read-only section {target['name']} at {offset:#x}; "
-                     "make the object writable (it then lives in RAM)")
+            elif not target["name"].startswith(ROM_OFFSETS_OK) and offset not in crt0:
+                fail(f"absolute address in read-only {target['name']} at {offset:#x} (code or const data "
+                     "is not fixed up in flash); make the object writable so it lives in RAM, "
+                     "or use a PC-relative reference")
     fixups = sorted(set(fixups))
 
     ram_end = max((s["addr"] + s["size"] for s in elf.sections

@@ -168,6 +168,9 @@ public:
 
     // Advance the timers, RTC and PLL status by `cycles` system clocks.
     void tick(int cycles);
+    // While the Neo is off: only CLK32 runs (on the backup supply), so only
+    // the RTC counts. No interrupts are raised.
+    void tickClock32Only(int cycles);
     // System clocks until the next CLK32 edge (where the RTC and CLK32 timers
     // count): a stopped CPU can skip that far at once.
     int cyclesToNextClock32() const {
@@ -241,10 +244,12 @@ private:
     bool uartReceiveHalf(int uart) const;
     bool uartOldData(int uart) const;
     bool isKnown(uint16_t offset) const;
+    uint32_t edgeModeSources() const;
 
     std::array<uint8_t, 0x1000> _registers{};
     uint32_t _pending = 0;      // IPR: raw pending sources
-    uint32_t _externalLevel = 0; // level-triggered external inputs
+    uint32_t _externalLevel = 0; // asserted external inputs (setInterruptInput)
+    uint8_t _intActive = 0;      // INT3..0 asserted at the last update (edge detection)
     bool _bootMode = true;
     uint32_t _chipSelectGeneration = 0;
     uint32_t _systemClock = 33161216;

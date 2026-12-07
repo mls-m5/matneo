@@ -47,6 +47,7 @@ the 2012 OS (`os3kneorom.os3kos`).
 | `0x00000000..0x0007FFFF` | CSB (CSGBB = `0x0000`, CSB = `0x0085`) | 512 KiB SRAM, battery backed by the lithium coin cell | verified (CS values); reported (size) |
 | `0x00400000..0x005FFFFF` | CSA (CSGBA = `0x0200`, CSA = `0x0189`: 2 MiB, 16-bit) | NOR flash as set by the Small ROM | verified |
 | `0x00400000..0x007FFFFF` | CSA = `0x018B` (4 MiB), written by the OS at `0x004170BE` | NOR flash after the OS has probed it via CFI | verified (write); reported (chip) |
+| `0x00FFF000..0x00FFFFFF` | — | Mirror of the registers `0xFFFFF000..` while `SCR` DMAP (bit 2) is set, as at reset and after the Small ROM's `SCR = 0x1C` (MC68VZ328UM 3.1, 5.2.1); emulated | verified (manual) |
 | `0x01000000`, `0x01000001` | CSC (CSGBC = `0x0800`, CSC = `0x0011`: 8-bit bus) | Right LCD controller: command, data | verified |
 | `0x01008000`, `0x01008001` | CSC | Left LCD controller: command, data | verified |
 | `0x02000000..0x020000FF` | CSD (CSGBD = `0x1000`, CSD = `0x0081`: 16-bit) | USB controller (ISP1763A on later boards) | verified (CS values); reported (chip) |
@@ -178,6 +179,14 @@ All reported by neo-re and asneo-emu unless marked.
 - Interrupt controller: `IVR = 0x40`, so the user vectors are 0x40.. (verified).
   - The USB chip is wired to INT5 (asneo-emu R16).
   - Port D keyboard interrupts (`PDKBEN`, `PDIRQEN`) wake the device on a key press.
+    After boot the OS has `PDKBEN = FF`, `PDIRQEN = 0`, `ICR = 0` (read in matneo), so INT0-3
+    and IRQ1/2/3/6 are unused.
+  - Emulated as in MC68VZ328UM 9.6 and 10.4.5:
+    - INT3..0 follow PD3..0 with `PDIRQEN`, `PDPOL` (0 = active high) and `PDIRQEG`.
+    - IRQ1/2/3/6 are edge-triggered when `ICR` ET1/2/3/6 is set.
+    - In edge mode, writing 1 to the `ISR` bit clears the request even while the pin stays
+      asserted; in level mode the write has no effect.
+  - `TPRER` uses bits 7..0 only (the upper byte is "not used").
   - The OS's interrupt handlers (vectors `$10C..$118`, callbacks at `$489A`, OS 3.14 at
     `$42022C..$4203CE`) serve only TMR1, TMR2, UART1/2, RTC, WDT, KB and IRQ5 (USB). No
     external IRQ pin is used for the power key or the battery (see Power below).
@@ -410,6 +419,14 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
   - **RTC**: the OS uses it as an elapsed-time base and for the auto power-off alarm only;
     the Neo shows no clock or date (user manual), so the emulated RTC is not set from the
     host time.
+    - A reset does not change `RTCTIME` and `DAYR` (MC68VZ328UM table 3-1: `0xXXXX00XX`,
+      `0x0xxx`), and CLK32 runs on the backup supply. So the emulator keeps them across
+      `reset()`/power-on and lets the RTC count while the Neo is off
+      (`DragonBall::tickClock32Only`).
+    - The OS clears both at every start anyway (`$4246D4 clr.w $FB1A.w`,
+      `$4246D8 clr.l $FB00.w`) and reads them as seconds since the start (`$424756`). The
+      state file (RAM + flash) therefore does not need the RTC; a loaded state boots like a
+      power-on.
   - The Small ROM sets a GPIO bit and waits before LCD init (`0x004007F0..`). This is probably
     the LCD supply enable.
 - The Small ROM writes `0xFFFFF510..0xFFFFF514` (PWM2). **Open**: whether this drives the LCD

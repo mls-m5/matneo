@@ -108,6 +108,12 @@ Device Machine::decode(uint32_t address, uint32_t &offset) const {
         offset = 0;
         return Device::None; // bootstrap and emulator space
     }
+    // SCR DMAP (bit 2, set at reset): the registers also appear at
+    // 0x00FFF000-0x00FFFFFF (MC68VZ328UM 3.1 and 5.2.1).
+    if ((address & 0xfffff000u) == 0x00fff000u && (_dragonBall.peek8(dragonball::SCR) & 0x04)) {
+        offset = address - 0x00fff000u;
+        return Device::Registers;
+    }
     if (_dragonBall.bootMode()) {
         offset = address & 0x3fffff;
         return Device::Flash;
@@ -293,6 +299,7 @@ int Machine::step() {
     if (_poweredOff) [[unlikely]] {
         // Off: time passes (1 ms per call), nothing runs.
         const int cycles = static_cast<int>(_dragonBall.systemClock() / 1000);
+        _dragonBall.tickClock32Only(cycles); // the RTC keeps time
         _cycles += static_cast<uint64_t>(cycles);
         return cycles;
     }
