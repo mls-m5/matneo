@@ -27,6 +27,11 @@ void ClearRows(uint32_t firstRow, uint32_t lastRow);      /* 9 */
 void SaveScreen(void);                                    /* 10 */
 void RestoreScreen(void);                                 /* 11 */
 void PutString(const char *text);                         /* 12: handles '\n' */
+/* 19: a one-bit raster operation on an LCD rectangle (pixels, 264 x 64).
+ * NEO_ROP_INVERT needs no bitmap (pass 0). The system font's text cells are
+ * 6 x 16 pixels, column 1 at x = 12 (matneo Edit draws selections this way). */
+enum { NEO_ROP_INVERT = 2, NEO_ROP_WHITE = 5, NEO_ROP_BLACK = 6 };
+void RasterOp(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint8_t *bitmap, uint32_t rop);
 uint32_t _neo_WaitForKey(void);                           /* 34 */
 uint32_t _neo_GetKey(uint32_t processSpecialKeys);        /* 37 */
 void DrainKeyBuffer(void);                                /* 38 */
@@ -71,6 +76,13 @@ uint32_t _neo_FileAccessName(uint32_t fileId, char *name, uint32_t rename);     
 int32_t FileAccessTag(uint32_t fileId, uint32_t tag, uint16_t *output);                 /* 125: output 0 sets the tag */
 int32_t FileFindByTag(uint32_t tag);                                                    /* 126 */
 int32_t FileResolveId(uint32_t idLow, uint32_t idHigh);                                 /* 127 */
+
+/* The OS clipboard, shared with AlphaWord (services 131, 132, 135). Mode 1 =
+ * the bytes as stored; 3 = plain text (formatting codes removed). */
+enum { NEO_CLIPBOARD_RAW = 1, NEO_CLIPBOARD_PLAIN = 3 };
+int32_t ClipboardSet(const void *source, uint32_t count, uint32_t format); /* format: nonzero */
+int32_t ClipboardGet(void *destination, uint32_t count, uint32_t mode);
+uint32_t ClipboardGetLength(uint32_t mode);
 
 /* Reads (rename 0, name: 16 bytes) or sets (rename 1) a file's name; 0 on failure. */
 static inline int FileAccessName(uint32_t fileId, char *name, int rename) {

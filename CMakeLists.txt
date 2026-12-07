@@ -319,6 +319,20 @@ if(NOT EMSCRIPTEN)
             --type "12:keep me" --usb-enumerate 16 --usb-install ${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp
             --usb-remove 0xFF71 --usb-expect-no-applet FF71 --usb-expect-file "keep me")
         set_tests_properties(usb_remove_applet PROPERTIES SKIP_RETURN_CODE 77)
+        # Find (F11): "ett tva ett", Home, Find "ett", Enter twice: the second
+        # "ett" is selected (inverted).
+        add_test(NAME applet_editor_find COMMAND matneo-check --seconds 25 ${open_editor}
+            --type "17.5:ett tva ett" --press 21:Home --press 21.5:F11 --type 22:ett --press 23:Enter --press 23.5:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-find.png")
+        # The OS clipboard: "abc" copied in AlphaWord (Shift+Left x3, Cmd-C)
+        # is pasted after an "x" in matneo Edit (Cmd-V).
+        add_test(NAME applet_editor_clipboard COMMAND matneo-check --seconds 22 --press 2:Y --press 3:Enter
+            --type 12:abc --hold "13:1.2:Left Shift" --press 13.1:Left --press 13.4:Left --press 13.7:Left
+            --hold 14.5:0.3:Command --press 14.55:C --press 15.5:Applets --press 16.5:Down --press 16.9:Down
+            --press 17.3:Down --press 17.7:Down --press 18.1:Down --press 18.9:Enter --press 20:X
+            --hold 20.5:0.3:Command --press 20.55:V --applet "${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp"
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-clipboard.png")
+        set_tests_properties(applet_editor_find applet_editor_clipboard PROPERTIES SKIP_RETURN_CODE 77)
         # Send with the computer's layout (docs/editor.md): "smörgås @ 1+1=2"
         # typed with the Neo's Swedish layout, the USB cable in, Send. A
         # Swedish PC (decoded by tools/hid_decode.py) gets the same text...

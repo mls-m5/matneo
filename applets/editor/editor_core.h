@@ -26,19 +26,60 @@ typedef struct Editor {
     int rows;
     int wantedColumn;  /* column kept when moving up and down, -1 = none */
     int modified;
+    /* Selection: from `anchor` to the cursor while `selecting` is set. */
+    uint32_t anchor;
+    int selecting;
+    /* One level of undo (editorSetUndoBuffer): the last edit replaced
+     * `undoRemoved` bytes (kept in undoBuffer) at undoPosition with
+     * `undoInserted` new ones. Typing, Backspace and Delete runs extend it. */
+    char *undoBuffer;
+    uint32_t undoCapacity;
+    uint32_t undoPosition;
+    uint32_t undoRemoved;
+    uint32_t undoInserted;
+    int undoState;
 } Editor;
 
 void editorInit(Editor *editor, char *buffer, uint32_t capacity, int columns, int rows);
 /* Set the whole text (e.g. after loading a file). */
 void editorSetText(Editor *editor, const char *text, uint32_t length);
 
-/* Editing at the cursor. Return 0 when the buffer is full or nothing happens. */
+/* Editing at the cursor; with a selection, these replace or delete it.
+ * Return 0 when the buffer is full or nothing happens. */
 int editorInsert(Editor *editor, char c);
 int editorBackspace(Editor *editor);
 int editorDelete(Editor *editor);
+int editorDeleteWordLeft(Editor *editor);
+int editorDeleteWordRight(Editor *editor);
+
+/* Selection. Before a movement: editorSelectStart to extend the selection
+ * (Shift), editorSelectNone to drop it. */
+void editorSelectStart(Editor *editor);
+void editorSelectNone(Editor *editor);
+void editorSelectAll(Editor *editor);
+/* The selected range [start, end); 0 when nothing is selected. */
+int editorSelection(const Editor *editor, uint32_t *start, uint32_t *end);
+int editorDeleteSelection(Editor *editor);
+/* Pasting without a second buffer: the caller puts `count` bytes in the free
+ * space after the text (text + length, up to capacity - length) and this
+ * moves them to the cursor (replacing the selection). */
+int editorInsertFromTail(Editor *editor, uint32_t count);
+
+/* Undo. Without a buffer (or for an edit that removed more than it holds)
+ * there is nothing to undo. */
+void editorSetUndoBuffer(Editor *editor, char *buffer, uint32_t capacity);
+int editorCanUndo(const Editor *editor);
+int editorUndo(Editor *editor);
+
+/* Finds `needle` (ASCII case-insensitive) after the cursor or selection,
+ * wrapping around, and selects it. Returns 0 if it is not in the text. */
+int editorFind(Editor *editor, const char *needle, uint32_t length);
+uint32_t editorCountWords(const Editor *editor);
 
 void editorLeft(Editor *editor);
 void editorRight(Editor *editor);
+void editorWordLeft(Editor *editor);  /* to the start of this or the previous word */
+void editorWordRight(Editor *editor); /* to the start of the next word */
 void editorUp(Editor *editor);
 void editorDown(Editor *editor);
 void editorLineStart(Editor *editor);
