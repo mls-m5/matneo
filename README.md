@@ -18,6 +18,10 @@ ctest --test-dir build --output-on-failure -j4
 ```
 
 SDL2 is needed for the window (`libsdl2-dev`); `-DMATNEO_BUILD_GUI=OFF` builds without it.
+Tests that need the firmware dumps, the 68000 SingleStepTests or the m68k
+toolchain are skipped when those are missing. CI (`.github/workflows/ci.yml`)
+runs CTest, builds the applets with the Bootlin m68k toolchain and builds the
+web site; the applets and the site are its artifacts.
 
 ## Running
 

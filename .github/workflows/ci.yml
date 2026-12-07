@@ -1,0 +1,161 @@
+name: CI
+
+# Native CTest (with the SDL frontend and the 68000 SingleStepTests), the
+# SmartApplets built with the Bootlin m68k toolchain, and the WebAssembly
+# site. The firmware dumps are a private submodule and are never checked out
+# here: every test that needs them exits with 77 and CTest reports it as
+# skipped.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # SingleStepTests/680x0, pinned (docs/cpu.md); only 68000/v1 is fetched.
+      CPU_TESTS_COMMIT: e0d5ece9670205cc84a0101081837deb446f86a3
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Fetch the unit test framework
+        # Only this submodule: alphasmart-neo-backup holds the private dumps.
+        run: git submodule update --init --depth 1 test/mls-unit-test
+
+      - name: Install CMake, Ninja and SDL2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build libsdl2-dev python3
+
+      - name: Cache the 68000 SingleStepTests
+        id: cpu-tests
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/680x0
+          key: singlestep-68000-${{ env.CPU_TESTS_COMMIT }}
+
+      - name: Fetch the 68000 SingleStepTests (sparse)
+        if: steps.cpu-tests.outputs.cache-hit != 'true'
+        run: |
+          dir="$RUNNER_TEMP/680x0"
+          git clone --filter=blob:none --no-checkout --sparse https://github.com/SingleStepTests/680x0.git "$dir"
+          git -C "$dir" sparse-checkout set 68000/v1
+          git -C "$dir" checkout --quiet "$CPU_TESTS_COMMIT"
+          rm -rf "$dir/.git"
+          ls "$dir/68000/v1" | wc -l
+
+      - name: Release build and CTest
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DMATNEO_CPU_TEST_DIR="$RUNNER_TEMP/680x0/68000/v1"
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure -j4
+
+  applets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # The toolchain of docs/applet-sdk.md: m68k gcc 14.3 with uClibc.
+      TOOLCHAIN: m68k-68xxx--uclibc--stable-2025.08-1
+      TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/m68k-68xxx/tarballs/m68k-68xxx--uclibc--stable-2025.08-1.tar.xz
+      TOOLCHAIN_SHA256: bd065f2539e8ac03fdbe6fbb8b94f02c73337a828e958cc8e6fe27219c0b919e
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Fetch the unit test framework
+        run: git submodule update --init --depth 1 test/mls-unit-test
+
+      - name: Install CMake and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build python3
+
+      - name: Cache the m68k toolchain
+        id: toolchain
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/${{ env.TOOLCHAIN }}.tar.xz
+          key: ${{ env.TOOLCHAIN }}-${{ env.TOOLCHAIN_SHA256 }}
+
+      - name: Download the m68k toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: curl --fail --location --silent --show-error -o "$RUNNER_TEMP/$TOOLCHAIN.tar.xz" "$TOOLCHAIN_URL"
+
+      - name: Check and unpack the m68k toolchain
+        run: |
+          echo "$TOOLCHAIN_SHA256  $RUNNER_TEMP/$TOOLCHAIN.tar.xz" | sha256sum --check
+          tar -xJf "$RUNNER_TEMP/$TOOLCHAIN.tar.xz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$TOOLCHAIN/relocate-sdk.sh"
+          "$RUNNER_TEMP/$TOOLCHAIN/bin/m68k-buildroot-linux-uclibc-gcc" --version
+
+      - name: Build the applets and CTest
+        # Without the dumps the applet tests that boot the firmware skip; the
+        # packer test (applet_pack_rejects_rodata_pointer) runs.
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMATNEO_BUILD_GUI=OFF \
+            -DMATNEO_M68K_PREFIX="$RUNNER_TEMP/$TOOLCHAIN/bin/m68k-buildroot-linux-uclibc-"
+          cmake --build build --parallel
+          ls -l build/*.os3kapp
+          ctest --test-dir build --output-on-failure -j4
+
+      - name: Upload the applets
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: applets
+          path: build/*.os3kapp
+          if-no-files-found: error
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      EMSDK_VERSION: '3.1.74'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install CMake and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Install Emscripten
+        run: |
+          sdk="$RUNNER_TEMP/emsdk"
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$sdk"
+          "$sdk/emsdk" install "$EMSDK_VERSION"
+          "$sdk/emsdk" activate "$EMSDK_VERSION"
+
+      - name: Build the WebAssembly site and CTest
+        # wasm_boot_alphaword (Node) skips without the dumps.
+        run: |
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-web --parallel
+          for file in index.html app.js matneo.js matneo.wasm; do test -s "build-web/site/$file"; done
+          ctest --test-dir build-web --output-on-failure
+
+      - name: Upload the site
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: web-site
+          path: build-web/site
+          if-no-files-found: error
