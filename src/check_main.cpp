@@ -22,6 +22,8 @@
 // --battery MV   battery voltage in millivolts (default 4500); --battery-at T:MV changes it at T
 // --applet   FILE.os3kapp adds a SmartApplet to the flash image; may be repeated
 // --extra-fonts  adds the font applets from the backup's extra-fonts/ (docs/swedish.md)
+// --flash-patch ADDR:HEX  overwrites flash bytes at ADDR (hex) after loading, e.g.
+//            44F0DE:00000000 empties OS 3.14's RasterOp slot as in Neo OS 3.01 (docs/real-neo.md)
 // --port     T:PORT:VALUE sets the input level of port PORT (A..M) to VALUE (hex) at T s
 // --press    T:KEY presses KEY (a name from keymap.cpp, e.g. Y, Enter, Space) at
 //            T seconds for 0.1 s; may be repeated. --type T:TEXT types letters,
@@ -133,6 +135,7 @@ int main(int argc, char **argv) {
     std::string expectPath;
     std::vector<std::string> appletPaths;
     bool extraFonts = false;
+    std::vector<std::pair<uint32_t, std::vector<uint8_t>>> flashPatches;
     struct KeyEvent {
         double time;
         KeyPosition position;
@@ -219,6 +222,20 @@ int main(int argc, char **argv) {
         else if (arg == "--expect-screen" && hasValue) expectPath = argv[++i];
         else if (arg == "--applet" && hasValue) appletPaths.push_back(argv[++i]);
         else if (arg == "--extra-fonts") extraFonts = true;
+        else if (arg == "--flash-patch" && hasValue) {
+            const std::string value = argv[++i];
+            const auto colon = value.find(':');
+            const std::string hex = colon == std::string::npos ? "" : value.substr(colon + 1);
+            if (hex.empty() || hex.size() % 2) {
+                std::fprintf(stderr, "matneo-check: --flash-patch needs ADDR:HEXBYTES\n");
+                return 2;
+            }
+            std::vector<uint8_t> bytes;
+            for (size_t k = 0; k < hex.size(); k += 2) {
+                bytes.push_back(static_cast<uint8_t>(std::strtoul(hex.substr(k, 2).c_str(), nullptr, 16)));
+            }
+            flashPatches.emplace_back(parseHex(value.substr(0, colon).c_str()), bytes);
+        }
         else if (arg == "--port" && hasValue) {
             const std::string value = argv[++i];
             const auto first = value.find(':');
@@ -358,6 +375,14 @@ int main(int argc, char **argv) {
         if (!loadStatePath.empty() && !session.loadState(loadStatePath)) {
             std::fprintf(stderr, "matneo-check: cannot load the state %s\n", loadStatePath.c_str());
             return 1;
+        }
+        for (const auto &[address, bytes] : flashPatches) {
+            const uint32_t offset = address - firmware::flashBase;
+            if (address < firmware::flashBase || offset + bytes.size() > session.flash().data().size()) {
+                std::fprintf(stderr, "matneo-check: --flash-patch outside the flash\n");
+                return 2;
+            }
+            session.flash().load(offset, bytes);
         }
     }
     catch (const std::exception &error) {

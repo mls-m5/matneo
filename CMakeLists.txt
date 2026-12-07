@@ -445,7 +445,18 @@ if(NOT EMSCRIPTEN)
             --press 13:Applets --press 14:Down --press 14.4:Down --press 14.8:Down --press 15.2:Down
             --press 15.6:Down --press 16.4:Enter --battery 3800 --applet "${CMAKE_CURRENT_BINARY_DIR}/sdk_check.os3kapp"
             --hold 18:0.4:Left --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/sdk-check.png")
-        set_tests_properties(applet_bounce applet_sdk_check PROPERTIES SKIP_RETURN_CODE 77)
+        # Without RasterOp (slot 19 emptied as in Neo OS 3.01, docs/real-neo.md): the
+        # editor underlines its selection, Bounce draws the same frame with DrawBitmap.
+        set(no_raster_op --flash-patch 44F0DE:00000000)
+        add_test(NAME applet_editor_select_no_rasterop COMMAND matneo-check --seconds 22 ${open_editor}
+            --type 17.5:abcdef --hold "19.5:1.2:Left Shift" --press 19.6:Left --press 19.9:Left --press 20.2:Left
+            ${no_raster_op} --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-select-no-rasterop.png")
+        add_test(NAME applet_bounce_no_rasterop COMMAND matneo-check --seconds 17.5 --press 2:Y --press 3:Enter
+            --press 13:Applets --press 14:Down --press 14.4:Down --press 14.8:Down --press 15.2:Down
+            --press 15.6:Down --press 16.4:Enter --applet "${CMAKE_CURRENT_BINARY_DIR}/bounce.os3kapp"
+            --hold 16.7:0.2:Right ${no_raster_op} --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/bounce.png")
+        set_tests_properties(applet_bounce applet_sdk_check applet_editor_select_no_rasterop applet_bounce_no_rasterop
+            PROPERTIES SKIP_RETURN_CODE 77)
         # Send with the computer's layout (docs/editor.md): "smörgås @ 1+1=2"
         # typed with the Neo's Swedish layout, the USB cable in, Send. A
         # Swedish PC (decoded by tools/hid_decode.py) gets the same text...

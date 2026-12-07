@@ -86,9 +86,16 @@ Other things our applets rely on:
 **Conclusion:**
 - **IR Terminal** and **hello** use no service that is missing in 3.01. They have the best
   chance on the 2006 OS.
-- **matneo Edit** calls RasterOp only to invert a selection (`applets/editor/editor_applet.c`,
-  `drawSelection`). On an OS without RasterOp it should work until text is selected
-  (Shift+arrows), and then probably crash (**guess**).
+- **matneo Edit** used RasterOp to invert a selection. With RasterOp's slot emptied in
+  matneo, selecting text showed "Illegal Instruction Error! Next Instruction At: 0x400"
+  (**verified**).
+  - Since then it checks at start whether the OS has RasterOp
+    (`neo_syscall_available`, [applet-api.md](applet-api.md#is-a-service-there)).
+  - Without it, it underlines the selection with DrawBitmap (test
+    `applet_editor_select_no_rasterop`).
+  - Bounce does the same (`applet_bounce_no_rasterop`).
+  - The check is **verified** against OS 3.14's dispatcher. On the 2006 OS it answers "not
+    available" if that OS's dispatcher looks different, which is the safe side.
 - The Send key's USB messages are unknown on the older OS.
 
 ## 3. Update to the 2012 OS, or keep the 2006 one?
@@ -143,8 +150,8 @@ Windows):
    - Install `build/editor.os3kapp` the same way and open it.
    - Type, switch files with the file keys, leave with Esc, open it again.
    - Check with `matneo-usb files --applet FF71` that its files were created.
-   - On the 2006 OS, **do not select text** (Shift+arrows) until you know RasterOp exists.
-     `info` with "2012" means it is there.
+   - Select some text (Shift+arrows). On the 2006 OS the selection should be underlined
+     rather than inverted.
 5. **IR Terminal** (`build/irterm.os3kapp`, ID FF72) is the next safe one. It needs no
    RasterOp.
 6. **Remove again:**
@@ -163,10 +170,7 @@ Windows):
 
 ## 5. Follow-up work
 
-- matneo Edit could draw its selection without RasterOp. For example, it could write the
-  selected characters through the OS in inverse (`SetCursorMode` or a font trick), or
-  check that the RasterOp entry in the OS's Line-A table is not zero before using it. The
-  table address differs per OS: the 2012 OS reads it from `$44F092`
-  (`lea $44F092.l,a0` in the dispatcher at the Line-A vector, `$4266D8`).
+- Done: matneo Edit and Bounce check for RasterOp and fall back to DrawBitmap
+  (`neo_syscall_available`).
 - With the device's real OS build known (its `info` line), we can ask whether betawise or
   neo-re has that image, and test our applets in matneo with it.
