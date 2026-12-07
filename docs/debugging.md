@@ -15,6 +15,7 @@ Addresses and lengths are hex, with an optional `$`.
 |---|---|
 | `--trace N` | at the end, the last N instructions, disassembled, each with d0–d7, a0–a7 and sr *before* it ran |
 | `--break ADDR` | stops in front of the instruction at ADDR (repeatable), then prints the registers, the last instructions (16 unless `--trace` says otherwise), the next instruction and 16 long words of the stack |
+| `--break-skip N` | passes the first N breakpoint hits (to stop at, say, the second call of a handler; with a large `--trace` the trace then holds the whole call, as in [compatibility.md](compatibility.md#trace-comparison-large-and-small-word-the)) |
 | `--syscalls` | one line per A-line syscall: opcode, slot, name, its address, the caller (return address at `(sp)`) and the first four long words after it (the C arguments) |
 | `--messages` | first the list of message handlers, then one line per call of a handler: message code and name, applet, param, status pointer, caller |
 | `--memory ADDR LEN` | hex dump with ASCII at the end (repeatable). Reads are side-effect free (`Machine::peek8`). |
