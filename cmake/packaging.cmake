@@ -125,6 +125,7 @@ include(CPack)
 
 # The packages, built and copied to OUTPUT/packages (CPack's work files stay in the binary dir).
 add_custom_target(debs
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${CMAKE_BINARY_DIR}/packages"
     COMMAND "${CMAKE_CPACK_COMMAND}" --config "${CMAKE_BINARY_DIR}/CPackConfig.cmake" -B "${CMAKE_BINARY_DIR}/packages"
     COMMAND "${CMAKE_COMMAND}" -DFROM=${CMAKE_BINARY_DIR}/packages -DTO=${MATNEO_OUTPUT_DIR}/packages
         -P "${PROJECT_SOURCE_DIR}/cmake/copy_debs.cmake"
