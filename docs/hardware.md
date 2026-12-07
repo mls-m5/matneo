@@ -120,7 +120,8 @@ A fixed map like the table is enough. Both existing emulators use one.
    key bytes `0x6E`, `0x60`, `0x62`, `0x73` (raw scan bytes, not logical key codes); the check is
    at `0x00401378`. If the chord is held, it asks for the Small ROM password ("ernie", key table
    at `0x004053EE`) and runs the Small ROM Updater ("Waiting for USB or AlphaHub connection").
-   Reported by neo-re.
+   Reported by neo-re. With the matrix table below the chord is **right Shift + `,` + `.` +
+   `/`**; verified in matneo (ctest `small_rom_updater`).
 4. Otherwise it validates the OS. Verified at `0x00401446`:
    - Read the block at `0x005FFFC0`: `FFFFFFFF`, a version word at `0x005FFFC4` (`0x0304` in
      the 2012 image), then the name at `0x005FFFC6`.
