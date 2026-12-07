@@ -247,6 +247,7 @@ answers through these exports (`src/desktop_main.cpp`, web build only):
   - It expects BD04, then `disconnect`/`connect` with BD01.
   - On the bulk endpoints it sends `?\xFF\0reset` and `?Swtch\0\0` and expects the
     answer `Switched`.
+- `web_usb_page` runs the WebUSB page itself through the bridge ([web-usb.md](web-usb.md#test)).
 
 ## How the C++ side differs (`__EMSCRIPTEN__`)
 

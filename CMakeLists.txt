@@ -314,6 +314,11 @@ if(EMSCRIPTEN)
                 "${site_dir}" "${MATNEO_DUMP_DIR}")
             set_tests_properties(web_usb_bridge PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 ENVIRONMENT
                 "MATNEO_CHROME=$ENV{MATNEO_CHROME};LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH};NODE_PATH=$ENV{NODE_PATH};FONTCONFIG_FILE=$ENV{FONTCONFIG_FILE}")
+            # usb.html (WebUSB) against the emulated Neo in a second tab (test/web/usb_page_test.mjs).
+            add_test(NAME web_usb_page COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/web/usb_page_test.mjs"
+                "${site_dir}" "${MATNEO_DUMP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
+            set_tests_properties(web_usb_page PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300 ENVIRONMENT
+                "MATNEO_CHROME=$ENV{MATNEO_CHROME};LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH};NODE_PATH=$ENV{NODE_PATH};FONTCONFIG_FILE=$ENV{FONTCONFIG_FILE}")
         endif()
     endif()
 endif()

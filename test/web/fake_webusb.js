@@ -61,6 +61,11 @@ function serveUsbBridge() {
     let reply;
     try {
       reply = { id, client, result: ops[op](args || {}) };
+      // window.matneoUsbBridgeLog = true logs every call (console of the emulator tab).
+      if (window.matneoUsbBridgeLog) {
+        const r = reply.result;
+        console.log(`usb bridge ${op} ${JSON.stringify(args && args.data || args)} -> ${JSON.stringify(r.bytes ? [r.result, r.bytes] : r)}`);
+      }
     } catch (error) {
       reply = { id, client, error: String(error && error.message || error) };
     }
@@ -133,8 +138,10 @@ function installFakeWebUsb() {
       this.deviceClass = 0;
       this.opened = false;
       this.gone = false;
+      this._selected = false;
     }
-    get configuration() { return this._configuration; }
+    // null until selectConfiguration, as Chrome reports a device it has not configured.
+    get configuration() { return this._selected ? this._configuration : null; }
     get configurations() { return [this._configuration]; }
     check() {
       if (this.gone) throw disconnected();
@@ -153,6 +160,7 @@ function installFakeWebUsb() {
     async selectConfiguration(value) {
       this.check();
       if (value !== 1) throw new DOMException('Configuration not found.', 'NotFoundError');
+      this._selected = true;
     }
     async claimInterface(number) {
       this.check();
