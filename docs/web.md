@@ -34,14 +34,16 @@ Emscripten, inside a page that looks like the device: `web/index.html`, `web/sty
 
 ```sh
 source /pis/tools/emsdk/env.sh        # emsdk 3.1.74, SDL2 port
-emcmake cmake -S . -B build-web
-cmake --build build-web --parallel
-cd build-web/site && python3 -m http.server 8000
+cmake --preset web                    # CMake's files and objects in .tmp/build-web
+cmake --build --preset web
+cd build-web && python3 -m http.server 8000
 # open http://localhost:8000/
 ```
 
-`build-web/site` holds `index.html`, `app.js`, `matneo.js` and `matneo.wasm`. Any static web
-server works; the page needs no special headers.
+`build-web/` holds only the site: `index.html`, `style.css`, `app.js`, `keyboard.js`,
+`infrared.js`, `matneo.js`, `matneo.wasm` and `applets/`. Copy the folder to any static web
+server as it is; the page needs no special headers. `emcmake cmake -S . -B .tmp/build-web`
+does the same as the preset ([building.md](building.md)).
 
 ## Our own applets on the site
 
@@ -50,9 +52,9 @@ build also builds our SmartApplets. The cross gcc is a host program, and the Ems
 toolchain file searches programs on the host (`CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER`).
 Before, the applets were left out only because the SDK was inside `if(NOT EMSCRIPTEN)`.
 
-- `build-web/site/applets/` gets `editor.os3kapp`, `irterm.os3kapp`, `hello.os3kapp` and
-  `bounce.os3kapp` (target `site_applets`).
-- `build-web/site/applets/applets.json` lists them in that order. Name, ID, version and
+- `build-web/applets/` gets `editor.os3kapp`, `irterm.os3kapp`, `hello.os3kapp` and
+  `bounce.os3kapp` (target `shipped_applets`; the native build puts the same files in `build/applets/`).
+- `build-web/applets/applets.json` lists them in that order. Name, ID, version and
   description come from each image's header; `tools/applet_index.py` copies the images and
   writes the list:
 
@@ -214,7 +216,7 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
 
 ## Test
 
-- `ctest --test-dir build-web` runs `wasm_boot_alphaword` when Node is installed.
+- `ctest --preset web` runs `wasm_boot_alphaword` when Node is installed.
   - It uses `matneo-check-node.js`: `matneo-check` built from the same WebAssembly core,
     with NODERAWFS.
   - It boots the real firmware (from `MATNEO_DUMP_DIR`), answers the battery question and
@@ -226,7 +228,7 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
   - It is only added when `MATNEO_CHROME` is set when CMake configures, and the dumps exist.
     Run `source /pis/tools/chrome/env.sh` first; it also sets `FONTCONFIG_FILE`, without
     which headless Chrome crashes on the first text.
-  - It serves `build-web/site` from a small Node HTTP server on a free local port, in a
+  - It serves `build-web` from a small Node HTTP server on a free local port, in a
     fresh browser profile, so IndexedDB starts empty.
   - It uploads the firmware and applets through the page's file input, the same files as
     `FlashImage::fromBackup`, and waits until `body[data-state="running"]`.
@@ -234,11 +236,11 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
     so a slow machine only makes it slower. Keys are held for 150 ms: a press and release
     inside one frame is not seen by the Neo.
   - It taps the on-screen A and checks that `Module._matneo_key` got `(4, 1)` and `(4, 0)`.
-  - It saves `build-web/page-test.png` (the page) and `build-web/page-test-lcd.png`
+  - It saves `.tmp/build-web/page-test.png` (the page) and `.tmp/build-web/page-test-lcd.png`
     (`#canvas`).
   - It fails when the LCD is one colour, when `matneo_status().power` is not true, or on a page
     error, a `console.error` or a failed request.
-  - Run it by hand: `node test/web/page_test.mjs build-web/site DUMP_DIR OUT_DIR`. With
+  - Run it by hand: `node test/web/page_test.mjs build-web DUMP_DIR OUT_DIR`. With
     `MATNEO_PAGE_TEST_VERBOSE=1` it shows Chrome's own output.
 - `app.js` and `keyboard.js` are checked with `node --check`.
 - `web_infrared` (native and web ctest, needs Node) runs `web/infrared.js` in three Node VM

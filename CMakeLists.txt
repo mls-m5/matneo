@@ -1,12 +1,29 @@
 cmake_minimum_required(VERSION 3.25)
 project(matneo LANGUAGES C CXX)
 
-# A plain `cmake -S . -B build` gives a fast build: Release unless a build type
+# A plain `cmake --preset native` (or `cmake -S . -B build`) gives a fast build: Release unless a build type
 # is chosen (single-config generators).
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type (Release by default)" FORCE)
 endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# Where the finished programs go (docs/building.md): build/ for the native
+# programs and our applets, build-web/ for the web site, so those folders hold
+# only what is shipped and build-web/ can be deployed as it is. CMake's own
+# files, objects and test output stay in the binary directory, by default
+# .tmp/build or .tmp/build-web (CMakePresets.json). Configured the old way
+# (-B build or -B build-web), the native programs stay in build/ and the site
+# goes to build-web/site.
+if(EMSCRIPTEN)
+    set(matneo_default_output "${CMAKE_CURRENT_SOURCE_DIR}/build-web")
+else()
+    set(matneo_default_output "${CMAKE_CURRENT_SOURCE_DIR}/build")
+endif()
+if(matneo_default_output STREQUAL CMAKE_CURRENT_BINARY_DIR AND EMSCRIPTEN)
+    set(matneo_default_output "${CMAKE_CURRENT_BINARY_DIR}/site")
+endif()
+set(MATNEO_OUTPUT_DIR "${matneo_default_output}" CACHE PATH "Where the programs (native) or the site (web) are written")
 
 option(MATNEO_BUILD_GUI "Build the native SDL frontend" ON)
 include(CTest)
@@ -215,14 +232,14 @@ if(NOT EMSCRIPTEN)
     endif()
 endif()
 
-# The web build (docs/web.md): `emcmake cmake -S . -B build-web`. The site
-# (index.html, app.js, matneo.js, matneo.wasm) goes to build-web/site. The
+# The web build (docs/web.md): `cmake --preset web`. The site (index.html,
+# app.js, matneo.js, matneo.wasm...) goes to MATNEO_OUTPUT_DIR (build-web/). The
 # firmware is never bundled: the page asks the user for the files and keeps
 # them in IndexedDB.
 if(EMSCRIPTEN)
     # Native WebAssembly exceptions (the firmware loader throws on bad files).
     target_compile_options(matneo_core PUBLIC -fwasm-exceptions)
-    set(site_dir "${CMAKE_CURRENT_BINARY_DIR}/site")
+    set(site_dir "${MATNEO_OUTPUT_DIR}")
     add_executable(matneo src/desktop_main.cpp)
     target_link_libraries(matneo PRIVATE matneo_core)
     target_compile_options(matneo PRIVATE -sUSE_SDL=2)
@@ -249,7 +266,9 @@ if(EMSCRIPTEN)
     target_link_options(matneo-check-node PRIVATE -fwasm-exceptions -sNODERAWFS=1 -sENVIRONMENT=node
                         -sALLOW_MEMORY_GROWTH=1 -sEXIT_RUNTIME=1 -sSTACK_SIZE=4MB)
     set_target_properties(matneo-check-node PROPERTIES SUFFIX ".js")
-    find_program(NODE_EXECUTABLE node)
+    # emsdk's own Node when it is not on PATH (cmake --preset web without emcmake).
+    file(GLOB matneo_emsdk_node "$ENV{EMSDK}/node/*/bin")
+    find_program(NODE_EXECUTABLE node HINTS ${matneo_emsdk_node})
     if(NODE_EXECUTABLE)
         enable_testing()
         add_test(NAME wasm_boot_alphaword COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_BINARY_DIR}/matneo-check-node.js"
@@ -330,21 +349,22 @@ matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_co
 matneo_add_applet(irterm applets/irterm/irterm.c applets/irterm/received_text.c applets/irterm/ir_remote.c
     applets/editor/keyboard_layout.c)
 matneo_add_applet(bounce examples/bounce/bounce.c)
-if(EMSCRIPTEN AND MATNEO_APPLET_SDK)
-    # The site offers our own applets: site/applets/*.os3kapp and applets.json
-    # (name, ID, version, description from each image's header).
-    set(site_applets editor irterm hello bounce)
-    set(site_applet_files)
-    foreach(name IN LISTS site_applets)
-        list(APPEND site_applet_files "${CMAKE_CURRENT_BINARY_DIR}/${name}.os3kapp")
+if(MATNEO_APPLET_SDK)
+    # Our own applets for users: OUTPUT/applets/*.os3kapp and applets.json (name,
+    # ID, version, description from each image's header). The web site offers
+    # them; natively they are ready to install on a real Neo (matneo-usb).
+    set(shipped_applets editor irterm hello bounce)
+    set(shipped_applet_files)
+    foreach(name IN LISTS shipped_applets)
+        list(APPEND shipped_applet_files "${CMAKE_CURRENT_BINARY_DIR}/${name}.os3kapp")
     endforeach()
-    add_custom_command(OUTPUT "${site_dir}/applets/applets.json"
+    add_custom_command(OUTPUT "${MATNEO_OUTPUT_DIR}/applets/applets.json"
         COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/applet_index.py"
-            --out "${site_dir}/applets" ${site_applet_files}
-        DEPENDS ${site_applet_files} "${CMAKE_CURRENT_SOURCE_DIR}/tools/applet_index.py"
-        COMMENT "Copying the applets to site/applets"
+            --out "${MATNEO_OUTPUT_DIR}/applets" ${shipped_applet_files}
+        DEPENDS ${shipped_applet_files} "${CMAKE_CURRENT_SOURCE_DIR}/tools/applet_index.py"
+        COMMENT "Copying our applets to ${MATNEO_OUTPUT_DIR}/applets"
         VERBATIM)
-    add_custom_target(site_applets ALL DEPENDS "${site_dir}/applets/applets.json")
+    add_custom_target(shipped_applets ALL DEPENDS "${MATNEO_OUTPUT_DIR}/applets/applets.json")
 endif()
 if(NOT EMSCRIPTEN)
     matneo_add_applet(sdk_check test/applets/sdk_check.c)
@@ -599,4 +619,14 @@ if(NOT EMSCRIPTEN)
             --peer-expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/irterm-hex-receive.png")
         set_tests_properties(applet_irterm applet_irterm_hex PROPERTIES SKIP_RETURN_CODE 77)
     endif()
+endif()
+
+# The native programs go to MATNEO_OUTPUT_DIR (build/ by default); the test
+# programs stay in the binary directory.
+if(NOT EMSCRIPTEN)
+    foreach(program IN ITEMS matneo matneo-check matneo-usb matneo-dis matneo-cputest)
+        if(TARGET ${program})
+            set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MATNEO_OUTPUT_DIR}")
+        endif()
+    endforeach()
 endif()

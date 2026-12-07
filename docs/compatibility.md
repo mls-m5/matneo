@@ -6,11 +6,11 @@ extra applets of NEO Manager UK (`neo-manager-files-uk/applets`, added with
 `--applet`). Each applet was opened and its main function used a little.
 
 ```sh
-python3 tools/compat_sweep.py --dump alphasmart-neo-backup --out build/compat
+python3 tools/compat_sweep.py --dump alphasmart-neo-backup --out .tmp/compat
 ```
 
 runs every scenario of this page (36, about 5 s with 8 jobs). It writes
-`build/compat/NAME.png` (the screen at the end), `NAME.log` and `results.md`
+`.tmp/compat/NAME.png` (the screen at the end), `NAME.log` and `results.md`
 (exit code, unmapped accesses, unknown DragonBall registers per scenario).
 The screenshot names below are the scenario names. In the sweep of
 2026-12-07 every scenario exited 0 with no unmapped access and no unknown

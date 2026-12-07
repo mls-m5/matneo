@@ -1,0 +1,28 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "native",
+      "displayName": "Native (SDL desktop, tools, tests)",
+      "description": "Programs and applets in build/, everything else in .tmp/build",
+      "binaryDir": "${sourceDir}/.tmp/build",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "web",
+      "displayName": "Web (Emscripten)",
+      "description": "The site in build-web/, ready to deploy; everything else in .tmp/build-web. Needs source /pis/tools/emsdk/env.sh (EMSDK)",
+      "binaryDir": "${sourceDir}/.tmp/build-web",
+      "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "native", "configurePreset": "native" },
+    { "name": "web", "configurePreset": "web" }
+  ],
+  "testPresets": [
+    { "name": "native", "configurePreset": "native", "output": { "outputOnFailure": true }, "execution": { "jobs": 8 } },
+    { "name": "web", "configurePreset": "web", "output": { "outputOnFailure": true } }
+  ]
+}

@@ -2,7 +2,7 @@
 
 An applet that sends what you type over the Neo's infrared port and shows
 what arrives, as text or hex. Source `applets/irterm/irterm.c`, built with the
-[applet SDK](applet-sdk.md) as `build/irterm.os3kapp` (id `$FF72`,
+[applet SDK](applet-sdk.md) as `build/applets/irterm.os3kapp` (id `$FF72`,
 "IR Terminal" 0.1). It drives UART 2 of the DragonBall directly; the OS's IR
 stack (Beamer, IrDA printing) is not involved.
 

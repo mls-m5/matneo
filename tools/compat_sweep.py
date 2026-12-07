@@ -5,7 +5,7 @@ Runs every scenario below with matneo-check, in parallel, and writes to OUT:
 NAME.png (the screen at the end), NAME.log (the whole output) and results.md
 (one row per scenario: exit code, unmapped accesses, unknown registers).
 
-    python3 tools/compat_sweep.py --check build/matneo-check --dump DIR --out build/compat
+    python3 tools/compat_sweep.py --check build/matneo-check --dump DIR --out .tmp/compat
 
 Key scripts: "seq:T:KEY,KEY*3,..." presses the keys 0.4 s apart from T on;
 everything else is passed to matneo-check as is.
@@ -113,7 +113,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--check', default='build/matneo-check')
     parser.add_argument('--dump', required=True, help='the alphasmart-neo-backup directory')
-    parser.add_argument('--out', default='build/compat')
+    parser.add_argument('--out', default='.tmp/compat')
     parser.add_argument('--jobs', type=int, default=os.cpu_count())
     parser.add_argument('names', nargs='*', help='only these scenarios')
     options = parser.parse_args()

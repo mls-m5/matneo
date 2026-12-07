@@ -5,7 +5,7 @@ Short walkthroughs; the details are in the linked documents.
 ## 1. Run the Neo
 
 ```sh
-cmake -S . -B build && cmake --build build --parallel
+cmake --preset native && cmake --build --preset native
 build/matneo
 ```
 
@@ -37,7 +37,7 @@ desktop program installs it through the emulated USB cable a few seconds after s
 
 On a real Neo the `.os3kapp` files in `build/` can be installed with
 [neotools](https://github.com/lykahb/neotools) (`neotools applets install
-build/editor.os3kapp`).
+build/applets/editor.os3kapp`).
 
 ## 3. Write an applet
 

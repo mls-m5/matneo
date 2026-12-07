@@ -240,17 +240,17 @@ SDK does not declare yet.
    `NEO_APPLET(0xFF80, "My Applet", "what it does", 0, 1);`
 3. Add it to `CMakeLists.txt` next to the others:
    `matneo_add_applet(myapplet examples/myapplet/myapplet.c)` and build
-   (`cmake --build build`); you get `build/myapplet.os3kapp`.
+   (`cmake --build build`); you get `.tmp/build/myapplet.os3kapp`.
 4. Try it in the emulator:
-   - `build/matneo --applet build/myapplet.os3kapp` (the desktop installs it,
+   - `build/matneo --applet .tmp/build/myapplet.os3kapp` (the desktop installs it,
      also into an existing state over the emulated USB cable), or
-   - headless: `build/matneo-check --applet build/myapplet.os3kapp --press
+   - headless: `build/matneo-check --applet .tmp/build/myapplet.os3kapp --press
      2:Y --press 3:Enter --press 13:Applets --press 14:Down … --press
      16.4:Enter --screen out.png` (it is the sixth entry in the menu).
    - `--messages` and `--syscalls` show what the OS sends and what the applet
      calls ([debugging.md](debugging.md)).
 5. Add a screen test: run once with `--screen test/expected/myapplet.png`,
    check the picture, then `--expect-screen` in an `add_test`.
-6. Install on a real Neo: `build/matneo-usb install build/myapplet.os3kapp
+6. Install on a real Neo: `build/matneo-usb install .tmp/build/myapplet.os3kapp
    --yes` ([usb.md](usb.md)), `neotools applets install`, or NEO Manager.
    None of these has been tried on a real Neo with our applets yet.

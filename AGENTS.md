@@ -43,10 +43,14 @@ laptop keyboard with a monochrome LCD). Read this file first, then
 
 ```sh
 source /pis/tools/cmake/env.sh     # cmake is not installed system wide
-cmake -S . -B build
-cmake --build build --parallel 8
-ctest --test-dir build --output-on-failure -j8
+cmake --preset native              # CMake's files and objects in .tmp/build
+cmake --build --preset native -j8   # programs to build/, our applets to build/applets/
+ctest --preset native
 ```
+
+The web build is `source /pis/tools/emsdk/env.sh`, then the same with `--preset web`: the
+site goes to `build-web/` (deployable as it is), the rest to `.tmp/build-web`. See
+[docs/building.md](docs/building.md).
 
 Shared tools live in `/pis/tools` (only the lead agent writes there; ask it for
 new tools): `cmake/`, `pylib/` (capstone 68000 disassembler, pypdf),
@@ -75,7 +79,7 @@ network. Rules:
 - Every helper agent works in its own git worktree, `.tmp/agentN` on branch
   `agentN`, and the lead merges the branches into `main`. Start each task with
   `git merge main`. The dumps submodule is only checked out in the main tree:
-  configure with `-DMATNEO_DUMP_DIR=/home/mattias/Prog/Projekt/alphasmart-neo/alphasmart-neo-backup`
+  configure with `cmake --preset native -DMATNEO_DUMP_DIR=/home/mattias/Prog/Projekt/alphasmart-neo/alphasmart-neo-backup`
   to run the firmware tests. Run the full build and `ctest` before every
   commit, and add only your own files (`git add <paths>`).
 - When a task is done, send the lead a short report: what changed, the commit

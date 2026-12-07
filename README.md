@@ -13,10 +13,14 @@ All rights reserved, Mattias Lasersköld. No license has been chosen yet.
 
 ```sh
 git submodule update --init test/mls-unit-test
-cmake -S . -B build
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure -j4
+cmake --preset native
+cmake --build --preset native
+ctest --preset native
 ```
+
+The programs (`matneo`, `matneo-check`, `matneo-usb`...) and our applets end up in `build/`,
+the web site in `build-web/` (`cmake --preset web`); everything else goes to `.tmp/`.
+See [docs/building.md](docs/building.md).
 
 SDL2 is needed for the window (`libsdl2-dev`); `-DMATNEO_BUILD_GUI=OFF` builds without it.
 Tests that need the firmware dumps, the 68000 SingleStepTests or the m68k

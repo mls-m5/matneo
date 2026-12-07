@@ -16,21 +16,21 @@ The toolchain is the bootlin m68k-68xxx uclibc gcc 14.3 in `/pis/tools/m68k`
 normal build makes the applets:
 
 ```sh
-cmake -S . -B build && cmake --build build      # also builds build/hello.os3kapp
+cmake --preset native && cmake --build --preset native      # also builds build/applets/hello.os3kapp
 ```
 
 In a CMakeLists.txt:
 
 ```cmake
 include(sdk/neo-applet.cmake)
-matneo_add_applet(myapplet src/a.c src/b.c)     # -> build/myapplet.os3kapp
+matneo_add_applet(myapplet src/a.c src/b.c)     # -> .tmp/build/myapplet.os3kapp
 ```
 
 Try it in the emulator (the applet is appended to the applet area of the
 flash image):
 
 ```sh
-build/matneo-check --applet build/hello.os3kapp --seconds 19 --press 2:Y --press 3:Enter \
+build/matneo-check --applet build/applets/hello.os3kapp --seconds 19 --press 2:Y --press 3:Enter \
     --press 13:Applets --press 14:Down --press 14.4:Down --press 14.8:Down --press 15.2:Down \
     --press 15.6:Down --press 16.4:Enter --type 17.5:abc --screen hello.png
 ```

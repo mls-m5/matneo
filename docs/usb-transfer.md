@@ -166,7 +166,7 @@ A checklist for the first `matneo-usb` session with a real Neo:
    read it back with `get`.
 6. `install` and `remove` change the flash. The Neo's OS programs it itself and never
    erases a block ([usb.md](usb.md#what-the-os-does-on-the-flash)). Try them last, with
-   our own applet (`build/editor.os3kapp`), whose files do not matter.
+   our own applet (`build/applets/editor.os3kapp`), whose files do not matter.
 7. If the Neo does not start any more:
    - Hold right Shift + Backspace while switching on, press Y and enter the password
      "tommy". This is the factory reset from the fonts' `readme.pdf`; it erases the files.

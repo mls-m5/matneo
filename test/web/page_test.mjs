@@ -2,7 +2,7 @@
 //
 //   node test/web/page_test.mjs SITE_DIR DUMP_DIR OUT_DIR
 //
-// Serves SITE_DIR (build-web/site) on a free local port, opens it in chrome-headless-shell
+// Serves SITE_DIR (build-web) on a free local port, opens it in chrome-headless-shell
 // (MATNEO_CHROME, puppeteer-core from NODE_PATH: source /pis/tools/chrome/env.sh), uploads
 // the firmware and applets from DUMP_DIR, answers the battery question, types "hej", clicks
 // an on-screen key and saves OUT_DIR/page-test.png (the page) and page-test-lcd.png (the

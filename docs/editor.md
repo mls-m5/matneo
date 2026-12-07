@@ -5,7 +5,7 @@ Our own text editor applet (roadmap A3/A4). Source in `applets/editor/`:
 cursor and scrolling) and `keyboard_layout.c` (US and Swedish layouts). The
 core and the layouts are portable C, tested on the host by
 `test/editor_core_test.cpp`. Built with the [applet SDK](applet-sdk.md) as
-`build/editor.os3kapp` (applet id `$FF71`, "matneo Edit" 0.1).
+`build/applets/editor.os3kapp` (applet id `$FF71`, "matneo Edit" 0.1).
 
 ## Use
 
@@ -163,7 +163,7 @@ applet only maps keys and draws:
   the start of its paragraph. The core remembers up to 32 line starts (one
   every 512 bytes, forgotten from the edited place on) and starts from the
   nearest. Measured in the emulator with a 16 KiB paragraph
-  (`test/applets/editor_bench.c`, `build/editor_bench.os3kapp`): 10 Up keys
+  (`test/applets/editor_bench.c`, `.tmp/build/editor_bench.os3kapp`): 10 Up keys
   2164 → 66 ms, 10 inserts 4279 → 79 ms, 10 cursor positions 1056 → 6 ms.
 - A full 41-character line puts the cursor on its last cell, not past it.
 
@@ -224,7 +224,7 @@ The `.os3kapp` installs like any SmartApplet: with NEO Manager, or with
 [neotools](https://github.com/lykahb/neotools) over USB:
 
 ```sh
-neotools applets install build/editor.os3kapp   # marked experimental by neotools
+neotools applets install build/applets/editor.os3kapp   # marked experimental by neotools
 neotools applets list
 ```
 

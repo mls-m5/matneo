@@ -142,21 +142,21 @@ Windows):
    Then also try `build/matneo-usb get-all backup-matneo/` and compare the two.
 2. **Look:** run `build/matneo-usb info` (or `neotools info`). Note the OS line and the
    applet list.
-3. **Start small:** install `build/hello.os3kapp` first. It uses no RasterOp and owns no
+3. **Start small:** install `build/applets/hello.os3kapp` first. It uses no RasterOp and owns no
    files:
-   - `build/matneo-usb install build/hello.os3kapp` shows the plan;
+   - `build/matneo-usb install build/applets/hello.os3kapp` shows the plan;
    - add `--yes` to do it;
-   - or use `neotools applets install build/hello.os3kapp`.
+   - or use `neotools applets install build/applets/hello.os3kapp`.
 
    Open it from the Applets menu; it should show its text and count keys. Leave with the
    Applets key.
 4. **matneo Edit:**
-   - Install `build/editor.os3kapp` the same way and open it.
+   - Install `build/applets/editor.os3kapp` the same way and open it.
    - Type, switch files with the file keys, leave with Esc, open it again.
    - Check with `matneo-usb files --applet FF71` that its files were created.
    - Select some text (Shift+arrows). On the 2006 OS the selection should be underlined
      rather than inverted.
-5. **IR Terminal** (`build/irterm.os3kapp`, ID FF72) is the next safe one. It needs no
+5. **IR Terminal** (`build/applets/irterm.os3kapp`, ID FF72) is the next safe one. It needs no
    RasterOp.
 6. **Remove again:**
    - `build/matneo-usb remove FF71 --yes` (or `neotools applets remove 0xFF71`).

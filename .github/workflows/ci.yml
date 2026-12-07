@@ -59,10 +59,10 @@ jobs:
 
       - name: Release build and CTest
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          cmake --preset native -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DMATNEO_CPU_TEST_DIR="$RUNNER_TEMP/680x0/68000/v1"
-          cmake --build build --parallel
-          ctest --test-dir build --output-on-failure -j4
+          cmake --build --preset native --parallel
+          ctest --preset native
 
   applets:
     runs-on: ubuntu-24.04
@@ -108,17 +108,17 @@ jobs:
         # Without the dumps the applet tests that boot the firmware skip; the
         # packer test (applet_pack_rejects_rodata_pointer) runs.
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMATNEO_BUILD_GUI=OFF \
+          cmake --preset native -G Ninja -DCMAKE_BUILD_TYPE=Release -DMATNEO_BUILD_GUI=OFF \
             -DMATNEO_M68K_PREFIX="$RUNNER_TEMP/$TOOLCHAIN/bin/m68k-buildroot-linux-uclibc-"
-          cmake --build build --parallel
-          ls -l build/*.os3kapp
-          ctest --test-dir build --output-on-failure -j4
+          cmake --build --preset native --parallel
+          ls -l build/applets/*.os3kapp
+          ctest --preset native
 
       - name: Upload the applets
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: applets
-          path: build/*.os3kapp
+          path: build/applets
           if-no-files-found: error
 
   web:
@@ -148,14 +148,14 @@ jobs:
         # wasm_boot_alphaword (Node) skips without the dumps.
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build-web --parallel
-          for file in index.html app.js matneo.js matneo.wasm; do test -s "build-web/site/$file"; done
-          ctest --test-dir build-web --output-on-failure
+          emcmake cmake --preset web -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build --preset web --parallel
+          for file in index.html app.js matneo.js matneo.wasm; do test -s "build-web/$file"; done
+          ctest --preset web --output-on-failure
 
       - name: Upload the site
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: web-site
-          path: build-web/site
+          path: build-web
           if-no-files-found: error
