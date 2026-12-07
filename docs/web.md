@@ -72,6 +72,50 @@ server works; the page needs no special headers.
 - The export blocks the page for about a second: it is one NEO Manager session, run inside a
   single frame.
 
+## On-screen keyboard (`web/keyboard.js`)
+
+A Neo 2 keyboard made of DOM buttons, for touch screens and for the Neo's own keys. It does
+not depend on the emulator; `web/keyboard-demo.html` shows it alone (not deployed).
+
+```js
+document.head.appendChild(Object.assign(document.createElement('style'), { textContent: NeoKeyboard.css }));
+const kb = NeoKeyboard.create(container, { onKey(usage, down) { /* send to the Neo */ } });
+kb.setPressed(NeoKeyboard.usageForCode(event.code), true);   // on a physical keydown
+kb.setLayout('sv');                                          // or 'us' (default)
+```
+
+- **Rows:**
+  - The top row has Esc, File 1–8 (F1–F8 in small type), Print (F9), Spell Check (F10),
+    Find (F11), Clear File (F12), Home, End, Applets and Send.
+  - Then come the usual rows, with both UK keys: `\` (usage `$31`) above Enter and the ISO
+    key (`$64`) right of the left Shift.
+  - The bottom row has Ctrl, Option, Command, space, Delete (`$4C`) and the arrows.
+  - Every key sends the HID usage of `src/keymap.cpp` (Applets `$48`, Send `$49`). The on/off
+    key is not in the matrix, so it is not on the keyboard.
+- **Pointer events:**
+  - `pointerdown` calls `onKey(usage, true)`; `pointerup`, `pointercancel` and leaving the
+    key call `onKey(usage, false)`.
+  - `pointerdown` calls `preventDefault()`, and the keys have `tabindex=-1`, so the focus
+    stays where it was.
+- **Sticky modifiers:**
+  - A click on Shift, Ctrl, Option or Command latches it (drawn with the accent outline).
+  - A second click releases it.
+  - Otherwise it is released right after the next other key is released.
+- **Methods:**
+  - `setPressed(usage, down)` only highlights a key; the PC's right Ctrl, Alt and GUI light
+    up the Neo's single key.
+  - `setLayout('sv')` puts the Swedish PC legends on the same positions (Å Ö Ä right of P and
+    L, `+ ´ § < -`...), as in `applets/editor/keyboard_layout.c`.
+  - `releaseAll()` releases everything (call it on `blur`), and `destroy()` removes the
+    keyboard.
+- **Style:**
+  - The page injects the string `NeoKeyboard.css`. Every class starts with `nk-`, and there
+    are no global rules.
+  - The pressed colour is `var(--accent, #6fb3ff)`.
+  - The rows are CSS grids in `fr` units, and the font size follows the container width
+    (container query units), down to about 360 px.
+- **Checking:** `node --check web/keyboard.js`. There is no browser test.
+
 ## How the C++ side differs (`__EMSCRIPTEN__`)
 
 - `main()` creates the `App` once and hands `App::frame()` to `emscripten_set_main_loop_arg`
