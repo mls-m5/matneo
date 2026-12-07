@@ -350,6 +350,13 @@ TEST_CASE("PC keys map to Neo matrix positions") {
     EXPECT_EQ(a->column, 2);
     EXPECT_EQ(keymap::keyName({9, 2}), "Enter");
     EXPECT_FALSE(keymap::positionForUsage(0x68).has_value());
+    // The printed labels name the same positions as the HID names.
+    const auto print = keymap::positionForName("print");
+    const auto f9 = keymap::positionForName("F9");
+    EXPECT_TRUE(print && f9 && print->row == f9->row && print->column == f9->column);
+    const auto file1 = keymap::positionForName("File 1");
+    EXPECT_TRUE(file1 && file1->row == 11 && file1->column == 4);
+    EXPECT_EQ(keymap::keyName(*file1), "F1");
 }
 
 TEST_SUIT_END

@@ -39,6 +39,17 @@ constexpr Entry entries[] = {
     {0x23, 15, 4, "6"},         {0x24, 15, 5, "7"},       {0x10, 15, 6, "M"},       {0x11, 15, 7, "N"},
 };
 
+// The labels printed on the Neo's own keys (user manual p. 2: "the eight file
+// keys, print, spell check, find, clear file, home, end, applets and send"),
+// checked in matneo with OS 3.14: F1-F8 switch AlphaWord files, F9 starts
+// printing, F10 spell checks, F11 opens Find, F12 asks to clear the file.
+// Extra names for positionForName; keyName keeps the HID names.
+constexpr Entry labels[] = {
+    {0x3a, 11, 4, "File 1"}, {0x3b, 10, 4, "File 2"}, {0x3c, 10, 0, "File 3"},     {0x3d, 10, 1, "File 4"},
+    {0x3e, 9, 1, "File 5"},  {0x3f, 0, 1, "File 6"},  {0x40, 2, 0, "File 7"},      {0x41, 2, 4, "File 8"},
+    {0x42, 9, 4, "Print"},   {0x43, 9, 5, "Spell Check"}, {0x44, 7, 6, "Find"},    {0x45, 4, 5, "Clear File"},
+};
+
 // PC keys without their own Neo key, sent as the nearest Neo key.
 constexpr Entry aliases[] = {
     {0xe4, 12, 7, "Ctrl"},   // right Ctrl
@@ -70,6 +81,12 @@ std::string_view keymap::keyName(KeyPosition position) {
 std::optional<KeyPosition> keymap::positionForName(std::string_view name) {
     const auto lower = [](char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; };
     for (const auto &entry : entries) {
+        if (entry.name.size() != name.size()) continue;
+        bool same = true;
+        for (size_t i = 0; i < name.size() && same; ++i) same = lower(entry.name[i]) == lower(name[i]);
+        if (same) return KeyPosition{entry.row, entry.column};
+    }
+    for (const auto &entry : labels) {
         if (entry.name.size() != name.size()) continue;
         bool same = true;
         for (size_t i = 0; i < name.size() && same; ++i) same = lower(entry.name[i]) == lower(name[i]);

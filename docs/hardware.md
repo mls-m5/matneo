@@ -72,11 +72,18 @@ MC68VZ328UM chapter 6:
 
 - SIZ for CSA/CSB: 2 = 512 KiB, 4 = 2 MiB, 5 = 4 MiB.
 - SIZ for CSC/CSD: 0 = 32 KiB.
-  - CSC = `0x0011`: 32 KiB, 1 wait state, 8-bit. That covers both LCD controllers
+  - CSC = `0x0011`: 32 KiB, WS field 1, 8-bit. That covers both LCD controllers
     (`0x01000000` and `0x01008000`).
   - CSD = `0x0081`: 32 KiB, 16-bit, the USB controller.
 - CSA and CSD have the FLASH bit set: `0x0189`/`0x018B` → bit 8.
-- **Open**: CSCTRL1 = `0x2700` holds wait-state and size-extension bits; not decoded yet.
+- CSCTRL1 = `0x2700` (Small ROM `$400542`; MC68VZ328UM 6.3.5, table 6-12), **verified**:
+  - bit 13 SR16: CSB is 16-bit SRAM with UB/LB byte strobes;
+  - bits 10/9/8 CWS0/BWS0/AWS0: the low bit of the 4-bit wait-state values of CSC, CSB and
+    CSA (DWS0 and EWS0 clear, no size extensions);
+  - together with the CSx WS fields (table above: 000 = 0, 001 = 2, … plus the low bit):
+    **CSA (flash) 1, CSB (SRAM) 1, CSC (LCD) 3, CSD (USB) 0 wait states**.
+  - The emulator does not add wait states to its cycle counts, so code from flash and RAM
+    accesses run a little faster than on the device (**not modelled**).
 
 A fixed map like the table is enough. Both existing emulators use one.
 
@@ -100,7 +107,8 @@ A fixed map like the table is enough. Both existing emulators use one.
   emulator must answer CFI (reported, asneo-emu R8/R9).
 - Flash chip: ST M29W320EB (32 Mbit, 4 MiB, bottom boot) is the candidate asneo-emu models.
   Older boards and the updater also know Am29LV004B/008B/800B and M29W004/008/800 (betawise
-  `research/flash-b3`). **Open** which chip our unit has.
+  `research/flash-b3`). **Open** which chip our unit has: only the device's CFI/ID answers
+  can tell (the OS probes them itself; no dump of them exists).
 - `CallSysInt(0x0800)` (ROM size) returns `0x200000` or `0x400000` from the CSA encoding.
   So 2 MiB and 4 MiB variants both exist.
 
@@ -236,8 +244,9 @@ All reported by neo-re and asneo-emu unless marked.
 
 - Data byte = 8 vertical pixels, bit 0 at the top. A data write or read advances the column.
 - **Reads return display RAM**: the cursor code uses read-modify-write. A dummy read after
-  setting the address is required on a real ST7565R. **Open** whether the OS does one; neo-re
-  works without modelling it.
+  setting the address is required on a real ST7565R. **Verified**: the OS does one
+  (`$0042070A`: `tst.b (a0)` dummy, then `move.b (a0),d6`; [lcd.md](lcd.md)), and the emulator
+  models the bus holder.
 - A status read (command port read) returns bit 5 = display off, and busy = 0.
 - Contrast:
   - `CallSysInt(0x0200)` adds the stored calibration bias and sends `81 nn` only if the result
@@ -252,7 +261,13 @@ row table at `0x00404D7E`):
 
 - Columns are **port D**, `PDDATA` `0xFFFFF419`, read active-low (no key = `0xFF`).
   - Small ROM: `PDDIR = 0` (input), `PDPUEN = 0`. The pull-ups are external.
-  - **Open**: whether `PDPOL`/`PDKBEN` are set later by the OS for wake-up.
+  - Wake-up, **verified** in OS 3.14:
+    - `$4239B6` (called before the idle sleep at `$426A38`) drives every row low (PC, PK7..2,
+      PB5), sets `PDKBEN = $FF` and unmasks the keyboard interrupt (bit 6, `$4200F0`).
+    - The handler `$423A08` (registered at `$422E44`) masks it again, clears `PDKBEN` and sets
+      RAM `$5D12`.
+    - `PDPOL`, `PDIRQEN` and `PDIRQEG` are only cleared, by the Small ROM (`$40049A..$4004AC`).
+      INT0-3 are unused.
 - Rows are selected by making one pin an output. The data latch is already 0, so setting the
   direction bit drives the row low. All other row pins stay inputs.
 
@@ -298,12 +313,25 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
 | 15 | Y | H | J | U | 6 | 7 | M | N |
 
 - Names are the HID usages the UK firmware sends in keyboard mode.
-- The Neo-specific keys map to function keys: Applets, Send, Find, Print, Spell Check, Clear
-  File, and the file keys "File 1..8" = F1..F8. ¹ Logical `0x2A` (row 7 col 4) and `0x50`
-  (row 1 col 6) have no HID usage: they are Send and Delete (betawise `KEY_SEND`,
-  `KEY_DELETE`). The on/off key is not in the matrix (see Power).
-- **Open**: map each function-key usage to its printed key label. The user manual is in
-  `neo-manager-files-uk/files/neousermanualuk.pdf`.
+- The Neo-specific keys (the top row, user manual p. 2: "on/off, the eight file keys, print,
+  spell check, find, clear file, home, end, applets and send"), **verified** by pressing them
+  in matneo with OS 3.14:
+
+| Label | Position (row, col) | HID usage | What the OS does |
+|---|---|---|---|
+| File 1..8 | F1..F8 above | `0x3A..0x41` (F1..F8) | switch AlphaWord files |
+| Print | 9, 4 | `0x42` (F9) | starts printing (direct USB host; see USB) |
+| Spell Check | 9, 5 | `0x43` (F10) | "File spell check complete." |
+| Find | 7, 6 | `0x44` (F11) | the Find prompt |
+| Clear File | 4, 5 | `0x45` (F12) | "Are you sure you want to clear the contents of this file?" |
+| Home / End | 4, 3 / 5, 6 | `0x4A` / `0x4D` | |
+| Applets | 6, 4 | none (`keymap::usageApplets`) | the applet menu |
+| Send | 7, 4 | none¹ | send / Beamer |
+
+  ¹ Logical `0x2A` (row 7 col 4) and `0x50` (row 1 col 6) have no HID usage: they are Send and
+  Delete (betawise `KEY_SEND`, `KEY_DELETE`). The on/off key is not in the matrix (see Power).
+  `keymap::positionForName` also accepts the labels ("File 1", "Print", "Spell Check", "Find",
+  "Clear File").
 - **The tables are language specific.** The US 2013 OS used by asneo-emu has Enter at row 9
   col 6 and `\` at row 9 col 2. The UK images swap these two and add NonUS `\` at row 14 col 2.
   Emulate the physical matrix and let the firmware's own table do the translation.
@@ -319,7 +347,20 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
   - Helpers access offsets `0x18`, `0x70`, `0x7C`, `0xC4`, `0xC6`, `0xD4`, `0xD6`.
   - One board revision was reported with an **ISP1161A** instead.
   - The older AS3000 used a PDIUSBD11 over I²C on GPIO.
-  - Reported, asneo-emu R12–R16 and betawise `research/usb`. **Open** which chip our unit has.
+  - Reported, asneo-emu R12–R16 and betawise `research/usb`. **Open** which chip our unit has
+    (the OS supports both: RAM `$41A` = 2 selects the ISP1161 functions, e.g. `$41FC4C`; only
+    the device can tell).
+  - **Print** (F9) runs the ISP1763's host side. The emulator models no host controller:
+    after the SW Reset register `$B8` (now self-clearing, `usb_test`), the OS checks PORTSC1
+    `$A0` for `$1803` (port power and a connected device) and stops with "Usb1763.c, 2672".
+    **Open**: which input tells the real OS that a printer is attached before it gets there.
+  - **USB power switch** (`$41FC4C` → `$4520E2` for the ISP1763, `$44137C` for the ISP1161;
+    the same code in the Small ROM at `$4045DC`), **verified** code:
+    - on: PK0 to its dedicated function **PWMO2**, PE3 high, PWM2 period `$FF`, width `$80`,
+      control `$0010` (enabled, SYSCLK / 4): a **≈32.4 kHz square wave** on PK0;
+    - off: PK0 GPIO low, PE3 low, PWM2 off.
+    - Switched on from the USB code (`$41DA16`) and off at `$41DB12`. That suggests a charge
+      pump or boost converter for the USB power (**guess**).
   - The 2012 OS we run (3.14) talks to an **ISP1161A**-style four-port interface (verified
     in the code at `0x0043FE80..0x0043FFAA`): `0x02000000` HC data, `0x02000002` HC command
     (register index), `0x02000004` DC data, `0x02000006` DC command (`0xF6` = reset device).
@@ -341,7 +382,14 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
     writes `0x2C` and reads `0x28` first.
   - **Cable detection** (found in task U2): `0x004257BC` drives PF6/PB1 low, releases PB1 and
     reads it. PB1 high means a cable; then PF7 high = type 6, PM1 high = type 4, otherwise
-    type 3 = USB to a PC. All pins read high in an unplugged emulator, so it reports type 6
+    type 3 = USB to a PC. The type is kept at RAM `$5DAF`; `$417D0E` acts on it:
+    - **3**: USB to a PC (`$41C9C2`). PE2 is cleared.
+    - **4**: an **AlphaHub** connection. PE2 is set. `$424CC4` switches the OS tick timer to
+      SYSCLK, and `$41994C` shows "Making AlphaHub connection..." (**verified**: matneo with
+      the cable in and PM1 high). Neither UART nor the USB chip is touched in the first
+      4 s, so the link is probably bit-banged GPIO (**open**).
+    - **6**: ignored by the event loop (`$417D20`). PE2 is cleared. **Open**: which accessory
+      pulls PF7 high (an AC adapter or the SmartOption cart are guesses). All pins read high in an unplugged emulator, so it reports type 6
     and nothing happens. The emulator plugs in with PF7 = PM1 = 0 and VBUS. The full USB
     model, the firmware's register use and the enumeration results are in [usb.md](usb.md).
 - Two USB personalities, same vendor `0x081E`:
@@ -382,9 +430,15 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
   syscalls `0xA288..0xA2B0` (betawise `os3k_irda.h`).
 - The Beamer applet (ID `0xA006`) uses it to beam files to another Neo or a computer.
   Printing over IR also uses it.
-- UART1 (`0xFFFFF900`) is set up by the Small ROM at 9,600 baud (`UBAUD1 = 0x0326`,
-  `USTCNT1 = 0xE100`). **Open**: what it is wired to. Possibly the old AlphaHub/serial port, or
-  unused on the Neo.
+- UART1 (`0xFFFFF900`), **verified** code:
+  - The Small ROM sets it up only in the updater's wait loop (`$401730`): 9600 baud, PE7..4 to
+    their UART function. It waits for USB (`$401594`) or a byte on URX1 (DATA READY → mode 5).
+    So UART1 is the serial side of "Waiting for USB or AlphaHub connection."
+  - The OS has the legacy serial services (slots 79-87, betawise `os3k_serial.h`) at
+    `$424ECC..$4252F0`.
+  - During normal use and during the OS's "AlphaHub connection" (connection type 4, below)
+    UART1 is not touched (watched in matneo).
+  - **Open**: where its pins go on the board.
 
 ## Other I/O
 
@@ -434,8 +488,9 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
       power-on.
   - The Small ROM sets a GPIO bit and waits before LCD init (`0x004007F0..`). This is probably
     the LCD supply enable.
-- The Small ROM writes `0xFFFFF510..0xFFFFF514` (PWM2). **Open**: whether this drives the LCD
-  bias or a beeper. The Neo has no speaker for audio.
+- The Small ROM and the OS write `0xFFFFF510..0xFFFFF516` (PWM2) only in the USB power switch
+  (see USB): a 32.4 kHz square wave on PK0, not the LCD or a beeper (**verified** code; its
+  purpose is a guess).
 - Watchdog (VZ) exists; asneo-emu wires it to a hard reset.
 
 ## The user's romdump

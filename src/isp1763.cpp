@@ -185,6 +185,13 @@ void Isp1763::write16(uint32_t offset, uint16_t value) {
     case OtgControlClear:
         _otgControl = static_cast<uint16_t>(_otgControl & ~value);
         return;
+    case SwReset:
+        // RESET_ALL (bit 0) and RESET_HC (bit 1) finish at once and read back 0;
+        // the OS's print path polls bit 0 and fails with "Usb1763.c, 2134" when it
+        // stays set. RESET_ATX (bit 3) is written 1, then 0. INTF_MODE (7..6) is
+        // read only. The host controller itself is not modelled.
+        setReg(SwReset, static_cast<uint16_t>(value & 0x0008));
+        return;
     case Mode:
         if (value & modeSoftReset) {
             const bool vbus = _vbus;

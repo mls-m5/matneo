@@ -41,8 +41,10 @@ project's notes; **guess** = reasoning without a test.
   "Jul 25 2006" on the device (**guess**).
 - Control Panel, "About NEO 2" / "About NEO": the system version (user manual p. 143,
   **reported**).
-- Ctrl-Shift-Option-B: "system software details" (manual, keyboard command list). It did
-  nothing visible in matneo (**open**).
+- **Ctrl-Shift-Option-Cmd-B** (the manual's text extraction drops the ⌘): "Software Build
+  Information: System 3 Neo / May 23 2012, 13:21:34" in matneo (**verified**). On the
+  device it shows the build date directly. Ctrl-Shift-Option-Cmd-I shows the hardware
+  details (from the manual).
 
 ## 2. Do the services we use exist on the older OS?
 
