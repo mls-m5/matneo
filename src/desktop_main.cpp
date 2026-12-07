@@ -89,6 +89,7 @@ struct Options {
     std::vector<std::string> applets; // extra applets to install (--applet, and our own by default)
     bool ownApplets = true;
     bool extraFonts = false; // --extra-fonts: the font applets in DUMP/extra-fonts
+    bool printer = false;    // --printer: a USB printer on the Neo's USB-A port
     std::vector<std::pair<int, std::string>> imports; // --import-file N=FILE, sent with Ctrl+Shift+I
     std::string exportDir = ".";                      // --export-dir: where Ctrl+Shift+E writes
     std::vector<std::string> usbInstalls;             // --usb-install FILE, sent with Ctrl+Shift+A
@@ -116,6 +117,7 @@ void usage() {
   --ir-socket PATH  connect the IR port to another matneo using the same path
                   (the first one listens, the second connects; Linux)
   --ir-log        print the bytes sent on the IR port to stderr
+  --printer       start with the virtual USB printer plugged in (Ctrl+Shift+L)
   --applet FILE   install a SmartApplet (.os3kapp) if it is not in the flash yet
                   or differs (with a saved state over the emulated USB cable);
                   may be repeated. Our own applets (matneo Edit...) are installed
@@ -139,6 +141,9 @@ Host keys (never sent to the Neo):
   Ctrl+Shift+E  export all AlphaWord (and matneo Edit) files over USB as .txt
   Ctrl+Shift+I  import the --import-file files over USB
   Ctrl+Shift+A  install the --usb-install applets over USB
+  Ctrl+Shift+L  plug a virtual USB printer into the Neo's USB-A port, or unplug it;
+                what the Neo prints (Print key) is saved as matneo-print-*.txt (text)
+                and matneo-print-*.prn (the raw PCL)
 )",
                stderr);
 }
@@ -185,6 +190,8 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             options.ownApplets = false;
         } else if (arg == "--extra-fonts") {
             options.extraFonts = true;
+        } else if (arg == "--printer") {
+            options.printer = true;
         } else if (arg == "--import-file" && hasValue) {
             const std::string value = argv[++i];
             const auto equals = value.find('=');
@@ -318,11 +325,15 @@ public:
         _session.onLog = [](const std::string &text) { std::fprintf(stderr, "%s\n", text.c_str()); };
         _usbHost = std::make_unique<UsbHost>(_session.usbChip(), [this](double seconds) { usbAdvance(seconds); });
         loadMachine();
+        if (_options.printer) togglePrinter();
         createWindow();
         _lastCounter = SDL_GetPerformanceCounter();
     }
 
-    ~App() { save(); }
+    ~App() {
+        if (_session.printer() && _session.printer()->received().size() > _printSaved) savePrintJob();
+        save();
+    }
     App(const App &) = delete;
     App &operator=(const App &) = delete;
 
@@ -377,6 +388,7 @@ private:
                             : event.host == 'A' ? SDL_SCANCODE_A
                             : event.host == 'S' ? SDL_SCANCODE_S
                             : event.host == 'R' ? SDL_SCANCODE_R
+                            : event.host == 'L' ? SDL_SCANCODE_L
                                                 : SDL_SCANCODE_UNKNOWN);
             }
         }
@@ -401,6 +413,7 @@ private:
             if (_ir) _ir->poll(_session.machine().dragonBall(), step);
 #endif
             if (_usbKeyboard) pollKeyboardReports(step);
+            if (_session.printer()) pollPrinter(step);
             _session.run(step);
         }
     }
@@ -420,6 +433,45 @@ private:
             _sendQuiet += step;
         }
         if (!_sendCapture.text().empty() && _sendQuiet > 2.0) saveSendText();
+    }
+
+    // The virtual printer: save a print job once no data came for two seconds.
+    void pollPrinter(double step) {
+        const size_t size = _session.printer()->received().size();
+        if (size != _printSaved + _printPending) {
+            _printPending = size - _printSaved;
+            _printQuiet = 0;
+            return;
+        }
+        _printQuiet += step;
+        if (_printPending && _printQuiet > 2.0) savePrintJob();
+    }
+
+    void savePrintJob() {
+        const auto &all = _session.printer()->received();
+        std::vector<uint8_t> job(all.size() - std::min(_printSaved, all.size()));
+        std::copy(all.end() - static_cast<long>(job.size()), all.end(), job.begin());
+        _printSaved = all.size();
+        _printPending = 0;
+        if (job.empty()) return;
+        const std::string base = "matneo-print-" + timestamp();
+        std::ofstream{base + ".prn", std::ios::binary}.write(reinterpret_cast<const char *>(job.data()),
+                                                             static_cast<std::streamsize>(job.size()));
+        std::ofstream{base + ".txt", std::ios::binary} << printableText(job);
+        std::fprintf(stderr, "matneo: the Neo printed %zu bytes, saved as %s.txt (and .prn)\n", job.size(), base.c_str());
+#ifdef __EMSCRIPTEN__
+        EM_ASM({ matneoDownload(UTF8ToString($0), 'text/plain'); }, (base + ".txt").c_str());
+#endif
+    }
+
+    void togglePrinter() {
+        const bool plug = !_session.printer();
+        if (!plug && _printPending) savePrintJob();
+        _session.setPrinter(plug);
+        _printSaved = _printPending = 0;
+        _printQuiet = 0;
+        std::fprintf(stderr, plug ? "matneo: printer plugged in; press Print (F9) on the Neo\n"
+                                  : "matneo: printer unplugged\n");
     }
 
     void saveSendText() {
@@ -752,7 +804,7 @@ private:
     static bool isHostKey(SDL_Scancode code) {
         return code == SDL_SCANCODE_R || code == SDL_SCANCODE_S || code == SDL_SCANCODE_F || code == SDL_SCANCODE_Q ||
                code == SDL_SCANCODE_P || code == SDL_SCANCODE_U || code == SDL_SCANCODE_E || code == SDL_SCANCODE_I ||
-               code == SDL_SCANCODE_A;
+               code == SDL_SCANCODE_A || code == SDL_SCANCODE_L;
     }
 
     void hostCommand(SDL_Scancode code) {
@@ -781,6 +833,9 @@ private:
             break;
         case SDL_SCANCODE_A:
             installAppletsOverUsb();
+            break;
+        case SDL_SCANCODE_L:
+            togglePrinter();
             break;
         case SDL_SCANCODE_R:
             releaseAllKeys();
@@ -922,6 +977,9 @@ private:
     std::unique_ptr<UsbHost> _usbHost;
     usb::HidTextCapture _sendCapture;
     double _sendQuiet = 0;      // emulated seconds without new Send text
+    size_t _printSaved = 0;     // printer bytes already saved
+    size_t _printPending = 0;   // printer bytes of the current job
+    double _printQuiet = 0;     // emulated seconds without new print data
     bool _usbPlugged = false;
     bool _usbKeyboard = false;  // plugged in and enumerated in keyboard mode
     bool _usbBusy = false;      // a blocking USB job runs (nested event handling)

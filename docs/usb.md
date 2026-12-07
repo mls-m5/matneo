@@ -245,6 +245,68 @@ Tools:
 - `matneo-check --usb-install FILE`, `--usb-remove 0xID`, `--usb-expect-applet ID` /
   `--usb-expect-no-applet ID`, `--flash-log`.
 
+## Printing (the Print key)
+
+The Neo prints directly to a USB printer on its USB-A socket, as a USB host. matneo models
+that path far enough for File 1 to come out of a virtual printer (**verified** in OS 3.14,
+`usb_print`):
+
+1. **Print (F9)** starts the ISP1763A's host controller each time: the SW resets
+   (`$B8`), USBCMD (`$8C`) reset and run, HW Mode Control (`$B6`), the PTD skip, done and
+   last maps, CONFIGFLAG (`$9C`) and port power in PORTSC1 (`$A0`).
+2. **The internal hub** (datasheet 8.9.1): the EHCI root port 1 always has the chip's own
+   Hi-Speed hub with the transaction translator, and the two external ports are that hub's
+   ports.
+   - That is why the OS insists on PORTSC1 = `$1803` (power, J state, connect change,
+     connected); before the hub was modelled this failed with "Usb1763.c, 2672", and with
+     a hub that cannot answer string requests with "Usb1763.c, 808".
+   - The OS resets the root port, enumerates the hub (`SET_ADDRESS 2`, descriptors,
+     strings, `SET_CONFIGURATION`, the hub descriptor `$29`, hub and port status), powers
+     both ports and reads their status.
+3. **The printer** on hub port 2 (the USB-A socket; port 1 is the OTG port the Neo also
+   uses as its device port, a guess): the OS clears `C_PORT_CONNECTION`, resets the port,
+   enumerates the printer as address 3, reads the printer class's **GET_DEVICE_ID**
+   (`A1 00`, IEEE 1284 ID) and sends the job on bulk OUT endpoint 1.
+4. **No printer**: Print finds only the hub and returns to AlphaWord without a message
+   (`usb_print_no_printer`).
+
+All transfers go through **ATL PTDs** (control and bulk; chip memory `$C00 + 32 n`, payload
+from `$1000`) with the INT pin raised through the ATL IRQ OR mask; the OS waits on a
+status byte set by its interrupt handler. Split PTDs (to the full-speed printer behind the
+TT) use the same fields as high-speed ones for what the model needs.
+
+**What the Neo sends** (the default device ID `MFG:Hewlett-Packard;MDL:HP LaserJet 1022;
+CMD:PJL,PCL;`): **PCL**, for "hello":
+
+```text
+ESC E  ESC&k3G  ESC&s0C  ESC&a08L  ESC&a70M  ESC&l05E  ESC&l3D  ESC(12U  hello CR  ESC&l0H  ESC E
+reset  CR=CR+LF  wrap on   left 8  right 70  top 5  3 lines/inch  PC-850   text      eject     reset
+```
+
+- With an Epson device ID (`MFG:EPSON;CMD:ESCPL2,...`) the job ends with CR LF LF, spaces,
+  CR, form feed and `ESC @` instead (the header stays the same): the OS does read the ID.
+- The OS's printer menu ("Select a printer": HP LaserJet/DeskJet/Lexmark Laser, HP
+  DeskWriter, Canon, Citizen, Epson) and the `MFG:`/`MDL:`/`CMD:`/`ESCPL2`/`@EJL 1284.4`
+  strings show the families it supports. How each family's output differs is **not
+  explored** beyond the two IDs above.
+- `printableText` (`src/usb_printer.cpp`) turns a job into text: it drops PCL/ESC
+  sequences and PJL lines; a lone CR (PCL `&k3G`) becomes a new line.
+
+**In matneo:**
+
+- `matneo-check --printer FILE` plugs the printer in, writes the raw job to FILE and prints
+  its text. `--printer-id "MFG:...;CMD:...;"` changes the device ID. With `--usb-verbose`
+  every PTD and request is printed (`hc ptd 0 SETUP dev 2 ...`, `hub setup ...`,
+  `printer: setup ...`).
+- The desktop program: `--printer`, or **Ctrl+Shift+L** to plug the printer in or out; a
+  job is saved as `matneo-print-YYYYMMDD-HHMMSS.txt` and `.prn` once the printer has been
+  quiet for 2 s (ctest `desktop_print`).
+
+**Not modelled:** the INT and ISO PTD lists (the OS uses only ATL for printing), NAK
+timing (a NAKed PTD stays active and is retried on the next register access), data
+toggles beyond flipping them, suspend, and the real printer's answers to anything but the
+requests above. The first printer driver step on hardware is untested.
+
 ## matneo-check options
 
 | Option | Meaning |

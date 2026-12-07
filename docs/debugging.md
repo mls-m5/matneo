@@ -25,6 +25,9 @@ backup, [swedish.md](swedish.md)). `--flash-patch ADDR:HEXBYTES` overwrites flas
 loading (repeatable), for example `44F0DE:00000000` to empty OS 3.14's RasterOp slot as in
 Neo OS 3.01 ([applet-api.md](applet-api.md#is-a-service-there)).
 
+Printing: `--printer FILE` (a virtual USB printer; the job goes to FILE and its text to
+stdout) and `--printer-id ID` ([usb.md](usb.md#printing-the-print-key)).
+
 USB debugging: `--usb-verbose` (with `--usb-keyboard` it also prints every HID report), `--usb-log N`, `--flash-log` and `--watch ADDR` (log every
 change of a RAM byte with time and pc); see [usb.md](usb.md#matneo-check-options).
 Breakpoints hit while a USB action runs are logged (registers, stack, trace for the first

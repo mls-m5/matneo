@@ -350,10 +350,11 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
   - Reported, asneo-emu R12–R16 and betawise `research/usb`. **Open** which chip our unit has
     (the OS supports both: RAM `$41A` = 2 selects the ISP1161 functions, e.g. `$41FC4C`; only
     the device can tell).
-  - **Print** (F9) runs the ISP1763's host side. The emulator models no host controller:
-    after the SW Reset register `$B8` (now self-clearing, `usb_test`), the OS checks PORTSC1
-    `$A0` for `$1803` (port power and a connected device) and stops with "Usb1763.c, 2672".
-    **Open**: which input tells the real OS that a printer is attached before it gets there.
+  - **Print** (F9) runs the ISP1763's host side. No input tells the OS that a printer is
+    attached: the root port always holds the chip's **internal hub** (datasheet 8.9.1), so
+    PORTSC1 reads `$1803`, and the OS enumerates the hub and looks at its ports. Modelled
+    with a virtual printer on hub port 2 (**verified** in matneo: the OS sends PCL;
+    [usb.md](usb.md#printing-the-print-key)).
   - **USB power switch** (`$41FC4C` → `$4520E2` for the ISP1763, `$44137C` for the ISP1161;
     the same code in the Small ROM at `$4045DC`), **verified** code:
     - on: PK0 to its dedicated function **PWMO2**, PE3 high, PWM2 period `$FF`, width `$80`,

@@ -30,6 +30,7 @@ build/matneo --fresh              # start from the firmware files again
 | `--ir-socket PATH` | connects the IR port to another matneo using the same path (Linux; [infrared.md](infrared.md)) |
 | `--ir-log` | prints the bytes sent on the IR port to stderr |
 | `--applet FILE` | a SmartApplet (`.os3kapp`) to install (repeatable); see "Applets" below |
+| `--printer` | start with the virtual USB printer plugged in (Ctrl+Shift+L) |
 | `--extra-fonts` | also installs the font applets in `DUMP/extra-fonts/`, Swedish ones included ([swedish.md](swedish.md)) |
 | `--no-own-applets` | leaves out our own applets (matneo Edit, IR Terminal), which are installed by default |
 | `--import-file N=FILE` | a UTF-8 text file for AlphaWord file N, sent with Ctrl+Shift+I (repeatable) |
@@ -91,6 +92,7 @@ build/matneo --fresh              # start from the firmware files again
 | Ctrl+Shift+E | export every AlphaWord and matneo Edit file over USB to `matneo-export-*/` (`--export-dir`) |
 | Ctrl+Shift+I | import the `--import-file N=FILE` files into AlphaWord over USB |
 | Ctrl+Shift+A | install the `--usb-install FILE.os3kapp` applets over USB, as NEO Manager does (they appear in the Applets menu at once) |
+| Ctrl+Shift+L | plug a virtual USB printer into the Neo's USB-A port, or unplug it; Print (F9) jobs are saved as `matneo-print-*.txt` and `.prn` ([usb.md](usb.md#printing-the-print-key)) |
 
 - **USB**: details in [usb.md](usb.md#from-the-frontends) and
   [usb-transfer.md](usb-transfer.md).
