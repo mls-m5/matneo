@@ -136,7 +136,8 @@ kb.setLayout('sv');                                          // or 'us' (default
   - The pressed colour is `var(--accent, #6fb3ff)`.
   - The rows are CSS grids in `fr` units, and the font size follows the container width
     (container query units), down to about 360 px.
-- **Checking:** `node --check web/keyboard.js`. There is no browser test.
+- **Checking:** `node --check web/keyboard.js`; the `web_page` test taps a key.
+
 ## Infrared between tabs
 
 Two tabs or windows of the page (same origin) can beam to each other, for example with
@@ -184,7 +185,25 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
     types into AlphaWord.
   - The LCD must match `test/expected/boot-alphaword.png`, the same picture as the native test.
   - It is skipped (77) without the dumps.
-- The page itself (SDL in a browser, IndexedDB) has no automated test: there is no headless
-  browser in the build environment. `app.js` is checked with `node --check`.
+- `web_page` tests the page itself in headless Chrome (`test/web/page_test.mjs`, with
+  puppeteer-core):
+  - It is only added when `MATNEO_CHROME` is set when CMake configures, and the dumps exist.
+    Run `source /pis/tools/chrome/env.sh` first; it also sets `FONTCONFIG_FILE`, without
+    which headless Chrome crashes on the first text.
+  - It serves `build-web/site` from a small Node HTTP server on a free local port, in a
+    fresh browser profile, so IndexedDB starts empty.
+  - It uploads the firmware and applets through the page's file input, the same files as
+    `FlashImage::fromBackup`, and waits until `body[data-state="running"]`.
+  - It answers Y and Enter and types `hej`, timed by the Neo's clock (`matneo_status().seconds`)
+    so a slow machine only makes it slower. Keys are held for 150 ms: a press and release
+    inside one frame is not seen by the Neo.
+  - It taps the on-screen A and checks that `Module._matneo_key` got `(4, 1)` and `(4, 0)`.
+  - It saves `build-web/page-test.png` (the page) and `build-web/page-test-lcd.png`
+    (`#canvas`).
+  - It fails when the LCD is one colour, when `matneo_status().power` is not true, or on a page
+    error, a `console.error` or a failed request.
+  - Run it by hand: `node test/web/page_test.mjs build-web/site DUMP_DIR OUT_DIR`. With
+    `MATNEO_PAGE_TEST_VERBOSE=1` it shows Chrome's own output.
+- `app.js` and `keyboard.js` are checked with `node --check`.
 - `web_infrared` (native and web ctest, needs Node) runs `web/infrared.js` in three Node VM
   contexts with a fake module and checks delivery between them.
