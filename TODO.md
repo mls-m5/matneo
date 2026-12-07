@@ -18,7 +18,7 @@ layouts, infrared messages). The stages are described in
 - [x] M2: DragonBall VZ peripherals the firmware uses (PLL, interrupts, timers, ports, RTC, UART); boot reaches AlphaWord.
 - [x] M3: LCD (two ST7565R); `matneo-check --screen` writes a PNG.
 - [x] M4: keyboard matrix and keyboard interrupt; typing in AlphaWord works (test `boot_alphaword`).
-- [ ] M5: flash writes (M29W320EB command set done), saved between runs (state file in the frontend).
+- [x] M5: flash writes (M29W320EB command set; the OS installs applets over USB with it), saved between runs (state file).
 - [x] M6: on/off (PG2 power circuit, auto power-off, Two-Button On), battery measurement (RC timing on PM4/PM5), contrast ([docs/hardware.md](docs/hardware.md)).
 
 ## Frontend
@@ -33,9 +33,11 @@ layouts, infrared messages). The stages are described in
 - [ ] A2: applet API docs and C library.
 - [x] A3: our own text editor applet, matneo Edit ([docs/editor.md](docs/editor.md)); text in applet RAM.
 - [x] A3b: the editor saves to the OS file system (8 files like AlphaWord).
+- [x] A3c: editing features: selection, clipboard shared with AlphaWord, Find, undo, word count; Send types with the computer's layout (Swedish or US).
 - [x] A4: keyboard layouts in our own applets: US and Swedish (å ä ö), Cmd-L switches. The firmware's global layouts cannot be extended (docs/editor.md).
 - [x] A5a: IR link between two emulated Neos; the stock Beamer beams a file from one to the other ([docs/infrared.md](docs/infrared.md)).
 - [x] A5b: our own IR Terminal applet that sends and receives arbitrary bytes ([docs/ir-terminal.md](docs/ir-terminal.md)).
+- [x] A6: Swedish on the stock firmware: Option combinations and the SV font applets ([docs/swedish.md](docs/swedish.md)).
 
 ## USB
 
