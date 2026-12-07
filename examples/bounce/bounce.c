@@ -65,19 +65,30 @@ static void serve(void) {
     catches = 0;
 }
 
-/* Redraws what moved: erase with RasterOp white, draw with DrawBitmap. */
+/* Rectangles of at most 8 pixel rows: RasterOp when the OS has it (not Neo
+ * OS 3.01), else DrawBitmap with an all-white or all-black band. */
+static int hasRasterOp;
+static const uint8_t whiteBand[width] = {0};
+static const uint8_t blackBand[width] = {[0 ... width - 1] = 0xFF};
+
+static void fill(uint32_t x, uint32_t y, uint32_t w, uint32_t h, int black) {
+    if (hasRasterOp) RasterOp(x, y, w, h, 0, black ? NEO_ROP_BLACK : NEO_ROP_WHITE);
+    else DrawBitmap(x, y, w, h, black ? blackBand : whiteBand);
+}
+
+/* Redraws what moved: erase with a white rectangle, draw with DrawBitmap. */
 static void drawField(void) {
     const int x = (int)(ballX / 16);
     const int y = (int)(ballY / 16);
     if (x != drawnBallX || y != drawnBallY) {
-        if (drawnBallX >= 0) RasterOp((uint32_t)drawnBallX, (uint32_t)drawnBallY, ballSize, ballSize, 0, NEO_ROP_WHITE);
+        if (drawnBallX >= 0) fill((uint32_t)drawnBallX, (uint32_t)drawnBallY, ballSize, ballSize, 0);
         DrawBitmap((uint32_t)x, (uint32_t)y, ballSize, ballSize, ballBitmap);
         drawnBallX = x;
         drawnBallY = y;
     }
     if (paddleX != drawnPaddleX) {
-        RasterOp(0, paddleY, width, paddleHeight, 0, NEO_ROP_WHITE);
-        RasterOp((uint32_t)paddleX, paddleY, paddleWidth, paddleHeight, 0, NEO_ROP_BLACK);
+        fill(0, paddleY, width, paddleHeight, 0);
+        fill((uint32_t)paddleX, paddleY, paddleWidth, paddleHeight, 1);
         drawnPaddleX = paddleX;
     }
 }
@@ -86,7 +97,8 @@ static void redrawAll(void) {
     ClearScreen();
     SetCursorMode(NEO_CURSOR_HIDE);
     drawnBallX = drawnBallY = drawnPaddleX = -1;
-    RasterOp(0, 16, width, 1, 0, NEO_ROP_BLACK); /* a line under the score */
+    hasRasterOp = neo_syscall_available(NEO_SYSCALL_RASTER_OP);
+    fill(0, 16, width, 1, 1); /* a line under the score */
     drawScore();
     drawField();
 }

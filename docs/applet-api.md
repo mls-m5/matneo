@@ -99,6 +99,32 @@ per reply). Details: [editor.md](editor.md#send-to-a-computer).
 
 `sdk/include/neo/syscalls.h` and `sdk/include/neo/applet.h`.
 
+### Is a service there?
+
+Older OS builds lack some services: RasterOp (19) is empty in the Neo 3.01 image, which is
+like the 2006 OS on the user's device ([real-neo.md](real-neo.md)). A call to an empty slot
+jumps to address 0, and the OS shows "Illegal Instruction Error! Next Instruction At:
+0x400" (seen in matneo with the slot emptied).
+
+`int neo_syscall_available(uint32_t slot)` (`sdk/runtime.c`) answers that at run time:
+- It reads the Line-A vector (RAM `$28`) and checks that it points at the OS's dispatcher:
+  `movea.l 2(sp),a0; move.w (a0),d0; andi.l #$7FC (or $3FC),d0; lea TABLE.l,a0`
+  (OS 3.14 at `$4266D8`, table `$44F092`).
+- It then reads the slot's table entry: available when it is not zero and points into
+  flash.
+- Any other code at the vector, a table outside the flash, or a slot past the mask gives
+  0 ("not available").
+- Call it once (at `MSG_SETFOCUS`) and keep the answer.
+
+| Applet | Without RasterOp |
+|---|---|
+| matneo Edit | the selection is underlined (DrawBitmap, the cells' bottom pixel row) instead of inverted |
+| Bounce | white and black rectangles with DrawBitmap (all-0 / all-FF bands); the same picture |
+
+Tests: `applet_editor_select_no_rasterop` and `applet_bounce_no_rasterop` run with
+`matneo-check --flash-patch 44F0DE:00000000`, which empties OS 3.14's slot 19 the way Neo
+3.01 has it.
+
 ### Text display
 
 | Service | No. | What it does | Checked |
@@ -120,7 +146,7 @@ per reply). Details: [editor.md](editor.md#send-to-a-computer).
 | Service | No. | What it does | Checked |
 |---|---|---|---|
 | `void DrawBitmap(x, y, width, height, const uint8_t *bitmap)` | 18 | copies a one-bit bitmap to the LCD: `width` bytes per 8-pixel band, bit 0 at the top, set = black; set and clear pixels are both written | `applet_sdk_check`, `applet_bounce` |
-| `void RasterOp(x, y, width, height, uint8_t *bitmap, rop)` | 19 | `NEO_ROP_INVERT` (2), `NEO_ROP_WHITE` (5), `NEO_ROP_BLACK` (6) need no bitmap (pass 0); also capture (1), copy, xor… (betawise `RopCode_e`). Not in OS 3.01 | `applet_editor_find`, `applet_bounce`, `applet_sdk_check` |
+| `void RasterOp(x, y, width, height, uint8_t *bitmap, rop)` | 19 | `NEO_ROP_INVERT` (2), `NEO_ROP_WHITE` (5), `NEO_ROP_BLACK` (6) need no bitmap (pass 0); also capture (1), copy, xor… (betawise `RopCode_e`). **Not in Neo OS 3.01**: check `neo_syscall_available(NEO_SYSCALL_RASTER_OP)` first; calling the empty slot shows "Illegal Instruction Error!" | `applet_editor_find`, `applet_bounce`, `applet_sdk_check`; fallback `applet_*_no_rasterop` |
 
 Writing the ST7565 controllers directly (CSC, [lcd.md](lcd.md)) is possible
 but fights the OS's own drawing and screen roll; use these two services.

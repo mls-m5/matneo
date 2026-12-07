@@ -23,7 +23,7 @@ changes), the layout and the text length.
 | Option or Ctrl + Left/Right | a word left/right |
 | Home, End | start/end of the line |
 | Ctrl or Cmd + Home/End | start/end of the text |
-| Shift + any movement | select (shown inverted) |
+| Shift + any movement | select (shown inverted; underlined on an OS without RasterOp) |
 | Cmd-A | select everything |
 | Backspace, Delete | delete before/at the cursor, or the selection |
 | Option or Ctrl + Backspace/Delete | delete a word left/right |
@@ -140,6 +140,9 @@ applet only maps keys and draws:
   it, Backspace/Delete remove it. The applet inverts the selected cells with
   `RasterOp` (service 19, `NEO_ROP_INVERT`; text cells are 6 × 16 pixels,
   column 1 at x = 12) after drawing the rows, and hides the cursor meanwhile.
+  On an OS without RasterOp (Neo OS 3.01; `neo_syscall_available`, checked at
+  the first focus) it underlines them with `DrawBitmap` instead
+  ([real-neo.md](real-neo.md)).
 - **Words**: letters, digits and the Latin-1 letters; Option or Ctrl moves
   and deletes by words.
 - **Clipboard**: the OS clipboard (`ClipboardSet` 131, `ClipboardGet` 132,

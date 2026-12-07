@@ -35,6 +35,7 @@ static int findLength = 0;
 static char countText[40];                /* "123 words, 4567 characters" */
 static KeyboardLayout layout = LAYOUT_SWEDISH;
 static int started = 0;
+static int hasRasterOp = 0; /* set at the first focus: the OS has service 19 */
 static int savedReleaseEvents = 0;
 static int currentFile = 0;               /* 0..7 */
 static int fileId = 0;                    /* OS id of the current file, 0 = none */
@@ -188,8 +189,13 @@ static void drawStatus(void) {
     PutStringRaw(line);
 }
 
+/* A one-pixel line (DrawBitmap: one 8-pixel band, a byte per column, bit 0
+ * on top), for the underline when RasterOp is missing. */
+static const uint8_t underline[6 * screenColumns] = {[0 ... 6 * screenColumns - 1] = 0x01};
+
 /* The selection, inverted on the drawn rows (text cells are 6 x 16 pixels,
- * column 1 at x = 12). */
+ * column 1 at x = 12). Without RasterOp (Neo OS 3.01, slot 19 empty) it is
+ * underlined instead, with DrawBitmap on the cells' bottom pixel row. */
 static void drawSelection(void) {
     uint32_t start = 0;
     uint32_t end = 0;
@@ -200,7 +206,9 @@ static void drawSelection(void) {
         const uint32_t from = start > line ? start : line;
         const uint32_t to = end < line + length ? end : line + length;
         if (from < to) {
-            RasterOp(12 + 6 * (from - line), 16 * (uint32_t)row, 6 * (to - from), 16, 0, NEO_ROP_INVERT);
+            const uint32_t x = 12 + 6 * (from - line);
+            if (hasRasterOp) RasterOp(x, 16 * (uint32_t)row, 6 * (to - from), 16, 0, NEO_ROP_INVERT);
+            else DrawBitmap(x, 16 * (uint32_t)row + 15, 6 * (to - from), 1, underline);
         }
         line = editorNextLine(&editor, line);
     }
@@ -464,6 +472,7 @@ void ProcessMessage(uint32_t message, uint32_t param, uint32_t *status) {
             /* Create the eight files at once, as AlphaWord does, so file
              * transfer tools see them all. */
             for (int slot = 0; slot < fileCount; ++slot) findOrCreateFile(slot);
+            hasRasterOp = neo_syscall_available(NEO_SYSCALL_RASTER_OP);
             started = 1;
         }
         /* Read the file again: it may have changed (NEO Manager, neotools).

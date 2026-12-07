@@ -21,7 +21,9 @@ Addresses and lengths are hex, with an optional `$`.
 | `--dump-ram FILE` | the 512 KiB RAM as a raw file at the end |
 
 Extra applets: `--applet FILE` (repeatable) and `--extra-fonts` (the font applets of the
-backup, [swedish.md](swedish.md)).
+backup, [swedish.md](swedish.md)). `--flash-patch ADDR:HEXBYTES` overwrites flash bytes after
+loading (repeatable), for example `44F0DE:00000000` to empty OS 3.14's RasterOp slot as in
+Neo OS 3.01 ([applet-api.md](applet-api.md#is-a-service-there)).
 
 USB debugging: `--usb-verbose` (with `--usb-keyboard` it also prints every HID report), `--usb-log N`, `--flash-log` and `--watch ADDR` (log every
 change of a RAM byte with time and pc); see [usb.md](usb.md#matneo-check-options).

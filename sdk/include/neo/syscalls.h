@@ -36,6 +36,9 @@ void DrawBitmap(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const u
  * NEO_ROP_INVERT needs no bitmap (pass 0). The system font's text cells are
  * 6 x 16 pixels, column 1 at x = 12 (matneo Edit draws selections this way). */
 enum { NEO_ROP_INVERT = 2, NEO_ROP_WHITE = 5, NEO_ROP_BLACK = 6 };
+/* RasterOp is not in every OS: slot 19 is empty in the Neo 3.01 (2006-era)
+ * image. Check with neo_syscall_available(NEO_SYSCALL_RASTER_OP) first. */
+enum { NEO_SYSCALL_DRAW_BITMAP = 18, NEO_SYSCALL_RASTER_OP = 19 };
 void RasterOp(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint8_t *bitmap, uint32_t rop);
 uint32_t _neo_WaitForKey(void);                           /* 34 */
 uint32_t _neo_GetKey(uint32_t processSpecialKeys);        /* 37 */
@@ -122,5 +125,10 @@ static inline int IsAutoPowerOffEnabled(void) { return (uint8_t)_neo_IsAutoPower
 static inline int IsIdleSleepEnabled(void) { return (uint8_t)_neo_IsIdleSleepEnabled() != 0; }
 static inline int GetAutoPowerOffMinutes(void) { return (uint8_t)_neo_GetAutoPowerOffMinutes(); }
 static inline int GetKeyReleaseEvents(void) { return (uint8_t)_neo_GetKeyReleaseEvents() != 0; }
+
+/* Whether OS service `slot` exists on the running OS: checks the OS's own
+ * dispatch table through the Line-A vector (sdk/runtime.c). 0 when the slot
+ * is empty or the dispatcher is not the one it knows. Cheap; call it once. */
+int neo_syscall_available(uint32_t slot);
 
 #endif
