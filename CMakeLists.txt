@@ -27,6 +27,7 @@ add_library(matneo_core STATIC
     src/flash.cpp
     src/inflate.cpp
     src/ir_link.cpp
+    src/ir_receiver.cpp
     src/consumer_ir.cpp
     src/isp1763.cpp
     src/usb_printer.cpp
@@ -232,11 +233,11 @@ if(EMSCRIPTEN)
         -sINVOKE_RUN=0
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=1MB
-        -sEXPORTED_FUNCTIONS=_main,_matneo_save,_matneo_key,_matneo_command,_matneo_import,_matneo_install,_matneo_status
+        -sEXPORTED_FUNCTIONS=_main,_matneo_save,_matneo_key,_matneo_command,_matneo_import,_matneo_install,_matneo_status,_matneo_ir_enable,_matneo_ir_receive
         -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString
     )
     set_target_properties(matneo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${site_dir}" SUFFIX ".js")
-    foreach(asset IN ITEMS index.html app.js)
+    foreach(asset IN ITEMS index.html app.js infrared.js)
         configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
     endforeach()
 
@@ -264,6 +265,13 @@ if(EMSCRIPTEN)
                 "MATNEO_CHROME=$ENV{MATNEO_CHROME};LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH};NODE_PATH=$ENV{NODE_PATH};FONTCONFIG_FILE=$ENV{FONTCONFIG_FILE}")
         endif()
     endif()
+endif()
+
+# web/infrared.js between three fake tabs over Node's BroadcastChannel (both builds).
+find_program(NODE_EXECUTABLE node)
+if(BUILD_TESTING AND NODE_EXECUTABLE)
+    add_test(NAME web_infrared COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/web_infrared_test.js"
+        "${CMAKE_CURRENT_SOURCE_DIR}/web/infrared.js")
 endif()
 
 # The native frontend (docs/frontends.md).

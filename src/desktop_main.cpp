@@ -18,6 +18,8 @@
 #include "usb_transfer.h"
 #ifndef __EMSCRIPTEN__
 #include "ir_socket.h"
+#else
+#include "ir_receiver.h"
 #endif
 
 #include <SDL.h>
@@ -27,6 +29,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -317,6 +320,13 @@ public:
                 auto &uart = _session.machine().dragonBall();
                 _ir->send(byte, uart.uartBaudRate(1), uart.uartIrda(1));
             }
+#else
+            if (_webIr) {
+                // web/infrared.js passes it on to the other tabs (BroadcastChannel).
+                auto &uart = _session.machine().dragonBall();
+                EM_ASM({ if (typeof window !== 'undefined' && window.matneoInfrared) window.matneoInfrared($0, $1, $2); },
+                       byte, static_cast<int>(std::lround(uart.uartBaudRate(1))), uart.uartIrda(1) ? 1 : 0);
+            }
 #endif
         };
 #ifndef __EMSCRIPTEN__
@@ -424,17 +434,31 @@ public:
         startUpUsbInstall();
     }
 
+    // Infrared to the other tabs on (bytes go to window.matneoInfrared, the
+    // emulation runs in 1 ms slices) or off (received bytes are dropped).
+    void webIrEnable(bool on) {
+        _webIr = on;
+        if (!on) _webIrReceiver = IrReceiver{};
+    }
+
+    // A byte from another tab's UART 2, delivered at its baud rate in runFor.
+    void webIrReceive(uint8_t byte, int baud, bool irda) {
+        if (_webIr) _webIrReceiver.push(byte, baud, irda);
+    }
+
     // The page's status line, as JSON.
     std::string webStatus() {
         const auto &machine = _session.machine();
-        char json[256];
+        char json[384];
         std::snprintf(json, sizeof json,
                       "{\"power\":%s,\"usb\":\"%s\",\"busy\":%s,\"printer\":%s,\"contrast\":%d,"
-                      "\"seconds\":%.3f,\"cycles\":%llu}",
+                      "\"seconds\":%.3f,\"cycles\":%llu,\"ir\":%s,\"irReceived\":%llu,\"irLost\":%llu}",
                       _session.poweredOff() ? "false" : "true",
                       _usbKeyboard ? "keyboard" : (_usbPlugged ? "plugged" : "unplugged"), _usbBusy ? "true" : "false",
                       _session.printer() ? "true" : "false", _session.lcd().volume(), _uptime,
-                      static_cast<unsigned long long>(machine.cycles()));
+                      static_cast<unsigned long long>(machine.cycles()), _webIr ? "true" : "false",
+                      static_cast<unsigned long long>(_webIrReceiver.received()),
+                      static_cast<unsigned long long>(_webIrReceiver.lost()));
         return json;
     }
 #endif
@@ -469,6 +493,8 @@ private:
         bool sliced = _usbKeyboard;
 #ifndef __EMSCRIPTEN__
         sliced = sliced || _ir;
+#else
+        sliced = sliced || _webIr;
 #endif
         if (!sliced) {
             _session.run(seconds);
@@ -482,6 +508,8 @@ private:
             const double step = std::min(slice, seconds - done);
 #ifndef __EMSCRIPTEN__
             if (_ir) _ir->poll(_session.machine().dragonBall(), step);
+#else
+            if (_webIr) _webIrReceiver.deliver(_session.machine().dragonBall(), step);
 #endif
             if (_usbKeyboard) pollKeyboardReports(step);
             if (_session.printer()) pollPrinter(step);
@@ -1069,6 +1097,9 @@ private:
     std::vector<uint8_t> _savedRam;
 #ifndef __EMSCRIPTEN__
     std::unique_ptr<IrSocket> _ir;
+#else
+    bool _webIr = false;         // infrared to other tabs (web/infrared.js)
+    IrReceiver _webIrReceiver;   // bytes from the other tabs, paced into UART 2
 #endif
     uint64_t _lastCounter = 0;
     double _sinceSave = 0;
@@ -1107,6 +1138,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE void matneo_import(int index, const char *path) 
 
 extern "C" EMSCRIPTEN_KEEPALIVE void matneo_install(const char *path) {
     if (webApp) webApp->webInstall(path);
+}
+
+// Infrared between browser tabs (web/infrared.js, docs/web.md).
+extern "C" EMSCRIPTEN_KEEPALIVE void matneo_ir_enable(int on) {
+    if (webApp) webApp->webIrEnable(on != 0);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void matneo_ir_receive(int byte, int baud, int irda) {
+    if (webApp) webApp->webIrReceive(static_cast<uint8_t>(byte), baud, irda != 0);
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE const char *matneo_status() {

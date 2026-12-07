@@ -10,8 +10,9 @@
 // drops them when the two sides disagree (receiver off, other baud rate).
 // See docs/infrared.md.
 
+#include "ir_receiver.h"
+
 #include <cstdint>
-#include <deque>
 #include <string>
 
 namespace matneo {
@@ -37,16 +38,10 @@ public:
 
     bool connected() const { return _fd >= 0; }
     bool listening() const { return _listenFd >= 0; }
-    uint64_t received() const { return _received; }
-    uint64_t lost() const { return _lost; }
+    uint64_t received() const { return _receiver.received(); }
+    uint64_t lost() const { return _receiver.lost(); }
 
 private:
-    struct Record {
-        uint8_t value;
-        bool irda;
-        double baudRate;
-    };
-
     void closePeer();
     void flush();
     bool tryConnect();
@@ -59,11 +54,8 @@ private:
     unsigned long _listenInode = 0; // the socket file this side bound
     int _checkCountdown = 0;
     std::string _outbox;  // records not yet accepted by the socket
-    std::deque<Record> _inbox;
     std::string _partial; // bytes of an incomplete record
-    double _credit = 0;   // seconds of line time available for delivery
-    uint64_t _received = 0;
-    uint64_t _lost = 0;
+    IrReceiver _receiver; // paces the received bytes into UART 2
 };
 
 } // namespace matneo
