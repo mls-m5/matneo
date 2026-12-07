@@ -491,8 +491,19 @@ $('applet-file').addEventListener('change', async (event) => {
 $('install-yes').addEventListener('click', install);
 $('install-no').addEventListener('click', () => { $('install-confirm').hidden = true; pendingInstall = null; });
 
-if (!navigator.usb || typeof WebAssembly.Suspending !== 'function') {
+// What this browser lacks, said plainly (Brave, for one, is Chromium but may
+// have WebUSB switched off).
+function checkSupport() {
+  const missing = [];
+  if (!window.isSecureContext) missing.push('a secure page (https:// or http://localhost)');
+  if (!navigator.usb) missing.push('WebUSB (navigator.usb)');
+  if (typeof WebAssembly.Suspending !== 'function') missing.push('WebAssembly JSPI (Chrome/Edge 137 or newer)');
+  if (!missing.length) return;
+  const brand = navigator.userAgentData?.brands?.map((entry) => entry.brand + ' ' + entry.version)
+    .filter((name) => !/Not.A.Brand/i.test(name)).join(', ') || navigator.userAgent;
+  $('unsupported-details').textContent = 'Missing: ' + missing.join('; ') + '. Browser: ' + brand + '.';
   $('unsupported').hidden = false;
   $('connect').disabled = true;
 }
+checkSupport();
 loadBundled();
