@@ -140,6 +140,15 @@ static int append(char *to, int at, const char *from) {
     return at;
 }
 
+/* "Send for a <layout> PC" for the status row (Cmd-K). */
+static const char *sendLayoutMessage(void) {
+    static char message[32];
+    int at = append(message, 0, "Send for PC layout ");
+    at = append(message, at, layoutName(pcLayout));
+    message[at] = 0;
+    return message;
+}
+
 static int appendNumber(char *to, int at, uint32_t value) {
     char digits[11];
     int count = 0;
@@ -312,11 +321,11 @@ static uint32_t handleKey(uint16_t event) {
     if (event & NEO_MOD_CMD) {
         switch (key) {
         case keyL:
-            layout = (KeyboardLayout)((layout + 1) % LAYOUT_COUNT);
+            layout = layoutNext(layout);
             break;
         case keyK: /* the computer's layout for Send */
-            pcLayout = (KeyboardLayout)((pcLayout + 1) % LAYOUT_COUNT);
-            statusMessage = pcLayout == LAYOUT_SWEDISH ? "Send for a Swedish PC" : "Send for a US PC";
+            pcLayout = layoutNext(pcLayout);
+            statusMessage = sendLayoutMessage();
             break;
         case keyX:
         case keyC:
@@ -441,7 +450,8 @@ static uint32_t handleUsb(uint32_t code, struct NeoUsbRequest *request) {
         const uint16_t event = request->inputLength >= 2 ? (uint16_t)(input[0] << 8 | input[1]) : 0;
         const uint8_t key = (uint8_t)event;
         if ((event & NEO_MOD_CMD) && key == 0x12) { /* Cmd-K: the computer's layout */
-            pcLayout = (KeyboardLayout)((pcLayout + 1) % LAYOUT_COUNT);
+            pcLayout = layoutNext(pcLayout);
+            statusMessage = sendLayoutMessage();
             draw();
             return 1; /* not passed on */
         }

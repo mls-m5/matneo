@@ -142,10 +142,36 @@ build/matneo-check --applet svdvorak.os3kapp ...        # or neotools applets in
 
 ## 4. matneo Edit
 
-Our applet has its own Swedish layout (Cmd-L switches between US and Swedish), with å ä ö on
+Our applet has its own Swedish layout (Cmd-L cycles US, Swedish and the two Swedish Dvorak layouts of section 4), with å ä ö on
 the keys right of P and L, as on a Swedish keyboard. It stores real Latin-1 letters, so
 NEO Manager and the export give å ä ö. See [editor.md](editor.md). It does not change
 AlphaWord: the firmware's global layout setting has four hard-coded states.
+
+## 4. Swedish Dvorak in matneo Edit
+
+For typing Swedish Dvorak on a Neo with UK keys. matneo Edit has two Swedish Dvorak
+layouts, both from the X keyboard definitions (`/usr/share/X11/xkb/symbols/se`), by key
+position; the rest of the keyboard (number row, `´ ¨` dead keys, AltGr on the digits) is
+the Swedish layout's, as X11 includes `se(basic)` in both:
+
+| Layout | X11 | Q W E | right of P | Z | ISO key (UK `\`) | key left of Enter (UK `#`) |
+|---|---|---|---|---|---|---|
+| Sv Dvorak | `se(dvorak)` "Swedish (Dvorak)" | å ä ö | `,` `;` | `.` `:` | `<` `>` | `'` `*` |
+| Svorak | `se(svdvorak)` "Swedish (Svdvorak)" | å `,` `.` | `'` `*` | ä | ö | `<` `>` |
+
+- The owner's font remap scheme for the stock OS's Dvorak mode
+  (`neo-font-editor/remap-scheme-uk-sv-dvorak.md`: å ä ö where US Dvorak has `' , .`,
+  `<` on the ISO key, `.` on Z, `'` `*` on the `#` key, `+ ?` right of 0) is
+  **Sv Dvorak**; the host test "Swedish Dvorak matches the owner's UK remap scheme" checks
+  it key by key.
+- Cmd-L cycles the typing layout, Cmd-K the computer's layout for Send (US, Swedish,
+  Sv Dvorak, Svorak); the status row shows both. Send to a Swedish Dvorak computer types
+  each character by its Dvorak key position (test `applet_editor_dvorak`, decoded by
+  `tools/hid_decode.py --layout swedish-dvorak`).
+- AltGr (Option) symbols outside Latin-1 (arrows, œ, đ, ŋ, ¥ …) are left out; Svorak's
+  AltGr `{ [ ] } ( )` on å , . p o e are there.
+- AlphaWord itself still uses the firmware's layouts: for Dvorak there, the stock OS's
+  Dvorak plus a remapped font is the way (section 2).
 
 ## In the emulator
 

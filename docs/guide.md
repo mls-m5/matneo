@@ -27,7 +27,7 @@ the Applets key):
 
 | Applet | What it does | Doc |
 |---|---|---|
-| matneo Edit | text editor, 8 files in the OS file system, US and Swedish layouts (å ä ö on the keys right of P and L), Cmd-L switches | [editor.md](editor.md) |
+| matneo Edit | text editor, 8 files in the OS file system, US, Swedish and Swedish Dvorak layouts (å ä ö on the keys right of P and L, or on Q W E in Dvorak), Cmd-L switches | [editor.md](editor.md) |
 | IR Terminal | sends and receives arbitrary bytes over the infrared port (IrDA SIR, 9600–115200 baud), text or hex | [ir-terminal.md](ir-terminal.md) |
 
 With a saved state from before an applet existed, or after the applet was rebuilt, the

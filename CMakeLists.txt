@@ -347,13 +347,14 @@ if(NOT EMSCRIPTEN)
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/applet-hello.png")
         set_tests_properties(applet_hello PROPERTIES SKIP_RETURN_CODE 77)
         # matneo Edit (docs/editor.md): types "smörgåsbord" with the Swedish
-        # layout (; and [ are ö and å), Enter, "hej", Left, Cmd-L to US, "[]".
+        # layout (; and [ are ö and å), Enter, "hej", Left, Cmd-L three times (Sv Dvorak, Svorak) to US, "[]".
         set(open_editor --press 2:Y --press 3:Enter --press 13:Applets --press 14:Down --press 14.4:Down
             --press 14.8:Down --press 15.2:Down --press 15.6:Down --press 16.4:Enter
             --applet "${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp")
         add_test(NAME applet_editor COMMAND matneo-check --seconds 24 ${open_editor}
             --type 17.5:sm --press "18:;" --type 18.25:rg --press "18.75:[" --type 19:sbord --press 20.25:Enter
-            --type 20.5:Hej --press 21.25:Left --press 21.5:Command --press 21.52:L --press "22:[" --press "22.25:]"
+            --type 20.5:Hej --press 21.25:Left --press 21.4:Command --press 21.42:L
+            --press 21.58:Command --press 21.6:L --press 21.76:Command --press 21.78:L --press "22:[" --press "22.25:]"
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-typing.png")
         # Esc leaves to the applet menu; opened again, the text is still there.
         add_test(NAME applet_editor_reopen COMMAND matneo-check --seconds 23 ${open_editor}
@@ -517,8 +518,21 @@ if(NOT EMSCRIPTEN)
             --press "18.75:[" --press 19:S --press 19.25:Space --hold 19.5:0.3:Option --press 19.55:2
             --press 20:Space --press 20.25:1 --press 20.5:- --press 20.75:1 --hold "21:0.3:Left Shift"
             --press 21.05:0 --press 21.5:2 --usb-enumerate 23 --usb-keyboard 10
-            --hold 27:0.3:Command --press 27.05:K --press 29:Send --usb-expect-file "smrgs @ 1+1=2")
-        set_tests_properties(applet_editor_send_swedish applet_editor_send_us PROPERTIES SKIP_RETURN_CODE 77)
+            --hold 27:0.9:Command --press 27.05:K --press 27.35:K --press 27.65:K --press 29:Send
+            --usb-expect-file "smrgs @ 1+1=2")
+        # Swedish Dvorak (docs/swedish.md): Cmd-L once, "Öl och ägg på ön." typed by
+        # key position (Shift-E = Ö, W = ä, R/Q = p å, E = ö, Z = .), Cmd-K once (PC
+        # layout Swedish Dvorak), Send: a Swedish Dvorak PC gets the same text.
+        add_test(NAME applet_editor_dvorak COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/hid_decode.py" --layout swedish-dvorak --expect "Öl och ägg på ön."
+            -- $<TARGET_FILE:matneo-check> --seconds 34 ${open_editor} --press 17.5:Command --press 17.52:L
+            --hold "18.2:0.3:Left Shift" --press 18.25:E --press 18.65:P --press 18.9:Space --press 19.15:S
+            --press 19.4:I --press 19.65:J --press 19.9:Space --press 20.15:W --press 20.4:U --press 20.65:U
+            --press 20.9:Space --press 21.15:R --press 21.4:Q --press 21.65:Space --press 21.9:E --press 22.15:L
+            --press 22.4:Z --hold 23:0.3:Command --press 23.05:K --usb-enumerate 24 --usb-keyboard 9 --press 29:Send
+            --usb-verbose --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-dvorak.png")
+        set_tests_properties(applet_editor_send_swedish applet_editor_send_us applet_editor_dvorak
+            PROPERTIES SKIP_RETURN_CODE 77)
         # IR Terminal (docs/ir-terminal.md) on two Neos facing each other
         # (--ir-peer); both open it from the applet menu.
         # Remote mode (docs/ir-hardware.md): Cmd-R, "04 08" Enter, then Enter for the repeat code;

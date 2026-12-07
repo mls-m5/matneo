@@ -26,7 +26,7 @@ hej                                   <- received bytes (rows 1-2), newest last
 | Cmd-H | show received bytes as text / hex |
 | Cmd-X | line mode: the line is hex digits (`c0 ff ee` or `c0ffee`, other characters are ignored) |
 | Cmd-N | lines end with CR LF / with nothing |
-| Cmd-L | keyboard layout US / Swedish (as in [matneo Edit](editor.md)) |
+| Cmd-L | next keyboard layout: US, Swedish, Sv Dvorak, Svorak (as in [matneo Edit](editor.md)) |
 | Cmd-K | clear the received bytes |
 | Cmd-R | remote mode: the line is an NEC TV-remote code, `AA CC` or `AAAA CC` in hex; Enter sends it, an empty line the repeat code (38.4 kHz carrier from the UART; untested on hardware, see [ir-hardware.md](ir-hardware.md)) |
 | Esc | leave (the UART gets the OS's settings back) |

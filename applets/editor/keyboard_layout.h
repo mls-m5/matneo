@@ -59,8 +59,13 @@ enum NeoKeyModifier {
 typedef enum KeyboardLayout {
     LAYOUT_US = 0,
     LAYOUT_SWEDISH = 1,
+    LAYOUT_SWEDISH_DVORAK = 2, /* X11 se(dvorak): å ä ö on Q W E */
+    LAYOUT_SVORAK = 3,         /* X11 se(svdvorak), "Svorak": å , . on Q W E */
     LAYOUT_COUNT
 } KeyboardLayout;
+
+/* The next layout in the order above (Cmd-L / Cmd-K cycle through them). */
+KeyboardLayout layoutNext(KeyboardLayout layout);
 
 const char *layoutName(KeyboardLayout layout);
 

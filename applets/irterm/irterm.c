@@ -461,7 +461,7 @@ static uint32_t handleKey(uint16_t event) {
             message = crlf ? "lines end with CR LF" : "lines end without CR LF";
             break;
         case keyL:
-            layout = (KeyboardLayout)((layout + 1) % LAYOUT_COUNT);
+            layout = layoutNext(layout);
             break;
         case keyR:
             remote = !remote;
