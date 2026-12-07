@@ -55,7 +55,11 @@ constexpr int lcdWidth = Lcd::width;
 constexpr int lcdHeight = Lcd::height;
 constexpr double maxFrameSeconds = 0.1; // after a stall, do not try to catch up
 constexpr double autosaveSeconds = 10;
+#ifdef __EMSCRIPTEN__
+constexpr int border = 0; // the page draws the bezel around the canvas
+#else
 constexpr int border = 8; // LCD pixels of background around the picture
+#endif
 constexpr double startUpInstallDelay = 3.0; // emulated seconds before applets go in over USB
 
 // Panel colours (ARGB8888): grey-green background, nearly black pixels.
@@ -368,6 +372,73 @@ public:
         return _running;
     }
 
+#ifdef __EMSCRIPTEN__
+    // ---- The web page's controls (web/app.js, docs/web.md) ----
+
+    // A key from the on-screen keyboard (HID usage).
+    void webKey(int usage, bool down) {
+        if (_session.setKey(usage, down)) {
+            if (down) {
+                _held.insert(static_cast<SDL_Scancode>(usage));
+            } else {
+                _held.erase(static_cast<SDL_Scancode>(usage));
+            }
+        }
+    }
+
+    // A host command by its Ctrl+Shift letter (R, S, U, E, A, L, P, Q).
+    void webCommand(char letter) {
+        const auto code = static_cast<SDL_Scancode>(SDL_SCANCODE_A + (std::toupper(static_cast<unsigned char>(letter)) - 'A'));
+        if (code >= SDL_SCANCODE_A && code <= SDL_SCANCODE_Z && isHostKey(code)) hostCommand(code);
+    }
+
+    // Imports the UTF-8 text file at `path` into AlphaWord file `index` over USB.
+    void webImport(int index, const std::string &path) {
+        _options.imports = {{index, path}};
+        hostCommand(SDL_SCANCODE_I);
+        _options.imports.clear();
+    }
+
+    // Installs the applet at `path` over USB (removing an older one with its ID).
+    void webInstall(const std::string &path) {
+        if (_usbBusy) return;
+        std::optional<firmware::AppletInfo> info;
+        try {
+            info = firmware::parseApplet(firmware::readFile(path));
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "matneo: cannot read %s: %s\n", path.c_str(), e.what());
+            return;
+        }
+        if (!info) {
+            std::fprintf(stderr, "matneo: %s is not a SmartApplet\n", path.c_str());
+            return;
+        }
+        // Installed already (same ID, not removed): remove that one first.
+        const auto data = _session.flash().data();
+        bool installed = false;
+        for (const auto &present : FlashImage::fromData({data.begin(), data.end()}).applets()) {
+            installed = installed || (present.appletId == info->appletId &&
+                                      data[present.address - firmware::flashBase + 0x10] == 0xff);
+        }
+        _startUpInstalls = {{path, installed}};
+        startUpUsbInstall();
+    }
+
+    // The page's status line, as JSON.
+    std::string webStatus() {
+        const auto &machine = _session.machine();
+        char json[256];
+        std::snprintf(json, sizeof json,
+                      "{\"power\":%s,\"usb\":\"%s\",\"busy\":%s,\"printer\":%s,\"contrast\":%d,"
+                      "\"seconds\":%.3f,\"cycles\":%llu}",
+                      _session.poweredOff() ? "false" : "true",
+                      _usbKeyboard ? "keyboard" : (_usbPlugged ? "plugged" : "unplugged"), _usbBusy ? "true" : "false",
+                      _session.printer() ? "true" : "false", _session.lcd().volume(), _uptime,
+                      static_cast<unsigned long long>(machine.cycles()));
+        return json;
+    }
+#endif
+
 private:
     // The --press/--type/--host test script (times in frames of 1/60 s).
     void runScript() {
@@ -460,7 +531,7 @@ private:
         std::ofstream{base + ".txt", std::ios::binary} << printableText(job);
         std::fprintf(stderr, "matneo: the Neo printed %zu bytes, saved as %s.txt (and .prn)\n", job.size(), base.c_str());
 #ifdef __EMSCRIPTEN__
-        EM_ASM({ matneoDownload(UTF8ToString($0), 'text/plain'); }, (base + ".txt").c_str());
+        EM_ASM({ matneoFile(UTF8ToString($0), 'text/plain', 'print'); }, (base + ".txt").c_str());
 #endif
     }
 
@@ -481,7 +552,7 @@ private:
         std::ofstream{name, std::ios::binary} << text;
         std::fprintf(stderr, "matneo: the Neo sent %zu characters, saved as %s\n", text.size(), name.c_str());
 #ifdef __EMSCRIPTEN__
-        EM_ASM({ matneoDownload(UTF8ToString($0), 'text/plain'); }, name.c_str());
+        EM_ASM({ matneoFile(UTF8ToString($0), 'text/plain', 'send'); }, name.c_str());
 #endif
     }
 
@@ -603,7 +674,7 @@ private:
             for (const auto &file : files) all += "===== " + usb::exportFileName(file) + " =====\n" + file.text + "\n";
             const std::string name = "matneo-export-" + timestamp() + ".txt";
             std::ofstream{name, std::ios::binary} << all;
-            EM_ASM({ matneoDownload(UTF8ToString($0), 'text/plain'); }, name.c_str());
+            EM_ASM({ matneoFile(UTF8ToString($0), 'text/plain', 'export'); }, name.c_str());
 #else
             const auto dir = std::filesystem::path{_options.exportDir} / ("matneo-export-" + timestamp());
             std::filesystem::create_directories(dir);
@@ -918,7 +989,7 @@ private:
             std::fprintf(stderr, "matneo: screenshot %s\n", name);
 #ifdef __EMSCRIPTEN__
             // Hand the PNG to the browser as a download, then drop the in-memory copy.
-            EM_ASM({ matneoDownload(UTF8ToString($0)); }, name);
+            EM_ASM({ matneoFile(UTF8ToString($0), 'image/png', 'screenshot'); }, name);
 #endif
         } catch (const std::exception &e) {
             std::fprintf(stderr, "matneo: screenshot failed: %s\n", e.what());
@@ -1020,6 +1091,28 @@ void webFrame(void *app) {
 #ifdef __EMSCRIPTEN__
 extern "C" EMSCRIPTEN_KEEPALIVE void matneo_save() {
     if (webApp) webApp->saveIfChanged();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void matneo_key(int usage, int down) {
+    if (webApp) webApp->webKey(usage, down != 0);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void matneo_command(int letter) {
+    if (webApp) webApp->webCommand(static_cast<char>(letter));
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void matneo_import(int index, const char *path) {
+    if (webApp && index >= 1 && index <= 8) webApp->webImport(index, path);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void matneo_install(const char *path) {
+    if (webApp) webApp->webInstall(path);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE const char *matneo_status() {
+    static std::string status;
+    status = webApp ? webApp->webStatus() : std::string{"{}"};
+    return status.c_str();
 }
 #endif
 

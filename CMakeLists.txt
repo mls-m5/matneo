@@ -232,7 +232,7 @@ if(EMSCRIPTEN)
         -sINVOKE_RUN=0
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=1MB
-        -sEXPORTED_FUNCTIONS=_main,_matneo_save
+        -sEXPORTED_FUNCTIONS=_main,_matneo_save,_matneo_key,_matneo_command,_matneo_import,_matneo_install,_matneo_status
         -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString
     )
     set_target_properties(matneo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${site_dir}" SUFFIX ".js")
