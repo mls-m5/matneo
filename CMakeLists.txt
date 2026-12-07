@@ -183,6 +183,26 @@ if(NOT EMSCRIPTEN)
             --usb-expect-file "Second line"
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/usb-import-file2.png")
         set_tests_properties(usb_import_export PROPERTIES SKIP_RETURN_CODE 77)
+        # Stock applets doing their main job (docs/compatibility.md).
+        set(compat_menu --press 2:Y --press 3:Enter --press 11:Applets)
+        add_test(NAME compat_calculator COMMAND matneo-check --seconds 24 ${compat_menu} --press 12:Down
+            --press 12.4:Down --press 12.8:Enter --press 15:Esc --type 16:12 --hold "17:0.4:Left Shift" --press 17.1:8
+            --type 18:34 --press 19.5:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/compat-calculator.png")
+        add_test(NAME compat_spell_check COMMAND matneo-check --seconds 26 --press 2:Y --press 3:Enter
+            --type "12:I like teh cat" --press 17:F10 --press 19:Down --press 19.4:Right --press 19.8:Right
+            --press 20.2:Right --press 20.6:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/compat-spell-check.png")
+        add_test(NAME compat_thesaurus COMMAND matneo-check --seconds 26 --press 2:Y --press 3:Enter --type 12:big
+            --press 14:Left --hold 15:0.4:Ctrl --press 15.1:T --press 20:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/compat-thesaurus.png")
+        add_test(NAME compat_mathsfacts COMMAND matneo-check --seconds 34
+            --applet "${MATNEO_DUMP_DIR}/neo-manager-files-uk/applets/mathsfactsofflineuk.os3kapp" ${compat_menu}
+            --press 12:Down --press 12.4:Down --press 12.8:Down --press 13.2:Down --press 13.6:Down --press 15:Enter
+            --press 17:Enter --press 20:Enter --press 23:Enter --press 26:Enter --press 29:Enter
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/compat-mathsfacts.png")
+        set_tests_properties(compat_calculator compat_spell_check compat_thesaurus compat_mathsfacts
+            PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
 

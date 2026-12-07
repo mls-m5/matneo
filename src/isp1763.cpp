@@ -9,6 +9,9 @@ namespace {
 constexpr uint16_t modeVbusStat = 0x0100;
 constexpr uint16_t modeGlobalInterrupt = 0x0008;
 constexpr uint16_t modeSoftReset = 0x0010;
+// SW Reset (B8h): RESET_HC and RESET_ALL clear themselves; RESET_ATX (bit 3)
+// is written 1 then 0 by the software (datasheet table 49).
+constexpr uint16_t swResetSelfClearing = 0x0003;
 constexpr uint16_t addressEnable = 0x0080;
 constexpr uint8_t ctrlStall = 0x01;
 constexpr uint8_t ctrlStatus = 0x02;
@@ -192,6 +195,12 @@ void Isp1763::write16(uint32_t offset, uint16_t value) {
             _vbus = vbus;
         }
         setReg(Mode, static_cast<uint16_t>(value & ~modeSoftReset));
+        return;
+    case SwReset:
+        // The OS writes RESET_ALL, then RESET_HC, and polls each until it reads
+        // 0 (Usb1763.c assertion 2134 after 100 reads; Print, F9). The host
+        // controller registers are not modelled, so there is nothing to reset.
+        setReg(SwReset, static_cast<uint16_t>(value & ~swResetSelfClearing));
         return;
     case DataPort: {
         Buffer &buffer = indexedBuffer();

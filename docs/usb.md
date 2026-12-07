@@ -86,9 +86,11 @@ ISP1763A datasheet Rev. 04, section 11 (`/pis/tools/docs/ISP1763A.txt`).
   model therefore ACKs the status IN by itself once the firmware has read the OUT data. This
   is inferred from the firmware, which works with real PCs. The datasheet text alone would
   require STATUS.
+- SW Reset (`B8h`): RESET_ALL and RESET_HC read back 0 (the OS polls them before USB
+  printing; [compatibility.md](compatibility.md#print-f9)).
 - Not modelled:
   - DMA
-  - the host controller (USB printing)
+  - the host controller (USB printing: Print stops at assertion 2672 in `Usb1763.c`)
   - high speed (the Neo runs at full speed)
   - suspend/resume
   - data toggles and endpoint halt details

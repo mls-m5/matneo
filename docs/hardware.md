@@ -361,7 +361,10 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
   - The OS keeps the descriptors and EP0, so applets cannot change the device class.
 - AlphaHub / NEO 2 wireless: the NEO 2 adds a 2.4 GHz radio module for the "Renaissance
   Responder"/KeyWords wireless system. Wireless syscalls exist (`CallSysInt 0x0900..0x0F00`).
-  **Open**: interface and address of the radio. No emulator models it.
+  **Open**: the radio's protocol. No emulator models it. The OS probes it at boot by
+  bit-banging Port E bits 1 (data) and 2 (clock), Port B bit 7 and Port M bit 3 (command
+  `$68`, a 16-bit ID; at least `$8500` means a radio); details in
+  [compatibility.md](compatibility.md#wireless-neo-2-radio) (found in the dump at `$43F652`-`$43F8D0`).
 
 ## IR (Beamer)
 
