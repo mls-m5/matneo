@@ -1,0 +1,101 @@
+.TH MATNEO-USB 1 "2026-12-07" "matneo @MATNEO_VERSION@" "User Commands"
+.SH NAME
+matneo-usb \- move files and applets between an AlphaSmart Neo and a Linux computer
+.SH SYNOPSIS
+.B matneo-usb
+.IR command " [" arguments "] [" options ]
+.SH DESCRIPTION
+.B matneo-usb
+talks to a real AlphaSmart Neo over USB in direct mode, as NEO Manager does.
+Text is converted between UTF-8 and the Neo's character set, so the computer's
+keyboard layout does not matter: \(aa, \(:a and \(:o arrive as they are.
+.PP
+Switch the Neo on and open AlphaWord, plug it in, wait until it shows that it is
+attached, then wait 5 seconds more. The tool switches the Neo to direct mode
+and, after the command, back to keyboard mode.
+.PP
+The package installs a udev rule
+.RI ( /usr/lib/udev/rules.d/50-alphasmart.rules )
+that gives the logged-in user access to the Neo (vendor 081E, products BD04 and BD01),
+so no sudo is needed. Unplug the Neo and plug it in again after installing.
+.SH COMMANDS
+.TP
+.B info
+OS version and the installed applets (reads only).
+.TP
+.B files
+AlphaWord's files (reads only).
+.TP
+.BI get " N " [ OUT ]
+File
+.I N
+as UTF-8, on standard output or into
+.IR OUT .
+.TP
+.BI get-all " DIR"
+Every file into
+.IR DIR /alphaword-N-File\ N.txt.
+.TP
+.BI put " N IN"
+Replace file
+.I N
+with the UTF-8 text file
+.IR IN .
+Without
+.B \-\-yes
+it only shows what would be replaced. The file is read back and compared.
+.TP
+.BI install " FILE.os3kapp"
+Install a SmartApplet. Without
+.B \-\-yes
+it only checks the image and shows the plan;
+.B \-\-replace
+removes an installed applet with the same ID first. Our own applets are in
+.IR /usr/share/matneo/applets .
+.TP
+.BI remove " ID"
+Remove the applet with the hexadecimal
+.IR ID ;
+only with
+.BR \-\-yes .
+.TP
+.B keyboard
+Send a Neo left in direct mode back to keyboard mode.
+.TP
+.B direct
+Switch the Neo to direct mode and leave it there (for the WebUSB page).
+.SH OPTIONS
+.TP
+.B \-\-yes
+Really change the Neo (put, install, remove).
+.TP
+.BI \-\-applet " ID"
+Use another applet's files, for example
+.B FF71
+(matneo Edit).
+.TP
+.B \-\-emulated
+Run the command against the matneo emulator instead of a real Neo (needs the
+firmware, see
+.BR \-\-dump ).
+.TP
+.BI \-\-dump " DIR"
+Firmware backup directory for
+.BR \-\-emulated .
+.SH EXAMPLES
+.nf
+matneo-usb info
+matneo-usb get-all backup/
+matneo-usb files \-\-applet FF71
+matneo-usb put 2 text.txt          # shows the plan
+matneo-usb put 2 text.txt \-\-yes    # does it
+matneo-usb install /usr/share/matneo/applets/editor.os3kapp \-\-yes
+.fi
+.SH SAFETY
+Back up the Neo with a tool known to work (NEO Manager or neotools) before the
+first session. If a command hangs, unplug the Neo, plug it in, wait 5 seconds and
+try again.
+.SH SEE ALSO
+.BR matneo (1)
+.SH AUTHOR
+Mattias Lasersk\(:old <mattias.l.sk@gmail.com>. GPL-3.0-or-later.

@@ -20,7 +20,7 @@ build/matneo --fresh              # start from the firmware files again
 
 | Option | Meaning |
 |---|---|
-| `--firmware DIR` | a flat directory with `smallos3kneorom.os3kos`, `os3kneorom.os3kos` and any `*.os3kapp` (used instead of `--dump`; the web page uses it too) |
+| `--firmware DIR` | a flat directory with `smallos3kneorom.os3kos`, `os3kneorom.os3kos` and any `*.os3kapp` (used instead of `--dump`; the web page uses it too). Default when the `--dump` directory does not exist: `~/.local/share/matneo/firmware`, if it is there ([packaging.md](packaging.md#the-emulator-installed)) |
 | `--dump DIR` | backup directory (default: the build's `MATNEO_DUMP_DIR`). Loaded with `FlashImage::fromBackup`: Small ROM, OS 3.14 and the applets. |
 | `--state FILE` | state file (default `$XDG_DATA_HOME/matneo/neo.state`, else `~/.local/share/matneo/neo.state`) |
 | `--no-state` | neither load nor save a state file |

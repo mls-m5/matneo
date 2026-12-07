@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- A Neo: a dark case, the wide LCD with two lines of text and a strip of keys. -->
+  <rect x="2" y="10" width="60" height="44" rx="7" fill="#2f3a45"/>
+  <rect x="7" y="14" width="50" height="16" rx="2" fill="#b7c4a0"/>
+  <rect x="10" y="18" width="30" height="2.5" rx="1" fill="#2b3320"/>
+  <rect x="10" y="23" width="22" height="2.5" rx="1" fill="#2b3320"/>
+  <rect x="33" y="22.5" width="1.6" height="3.5" fill="#2b3320"/>
+  <g fill="#d9dee3">
+    <rect x="7" y="34" width="6" height="5" rx="1"/><rect x="15" y="34" width="6" height="5" rx="1"/>
+    <rect x="23" y="34" width="6" height="5" rx="1"/><rect x="31" y="34" width="6" height="5" rx="1"/>
+    <rect x="39" y="34" width="6" height="5" rx="1"/><rect x="47" y="34" width="10" height="5" rx="1"/>
+    <rect x="7" y="41" width="9" height="5" rx="1"/><rect x="18" y="41" width="6" height="5" rx="1"/>
+    <rect x="26" y="41" width="6" height="5" rx="1"/><rect x="34" y="41" width="6" height="5" rx="1"/>
+    <rect x="42" y="41" width="15" height="5" rx="1"/>
+    <rect x="16" y="48" width="32" height="3.5" rx="1"/>
+  </g>
+</svg>

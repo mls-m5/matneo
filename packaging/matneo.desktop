@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=matneo
+GenericName=AlphaSmart Neo emulator
+Comment=Emulates the AlphaSmart Neo laptop keyboard (needs the Neo's own firmware)
+Exec=matneo
+Icon=matneo
+Terminal=false
+Categories=Utility;Emulator;
+Keywords=AlphaSmart;Neo;AlphaWord;emulator;
