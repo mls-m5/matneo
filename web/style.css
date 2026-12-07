@@ -43,7 +43,7 @@
 html, body { height: 100%; }
 body {
   margin: 0;
-  background: radial-gradient(1200px 600px at 30% -10%, var(--bg-2), var(--bg));
+  background: radial-gradient(1200px 600px at 30% -10%, var(--bg-2), var(--bg)) fixed;
   color: var(--text);
   font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   padding-inline: 16px;
@@ -207,7 +207,7 @@ button:not(.switch):not(.power-button):not([role="tab"]):not(.nk-key):hover, .bu
 button:disabled, .button.disabled { opacity: .5; pointer-events: none; }
 .button.wide { width: 100%; justify-content: center; margin-top: 10px; }
 button.danger { color: var(--danger); }
-button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.primary { background: var(--accent) !important; color: var(--accent-text) !important; border-color: var(--accent) !important; }
 select { padding: 7px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-2); }
 .row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -256,3 +256,35 @@ select { padding: 7px 8px; border-radius: 10px; border: 1px solid var(--line); b
 .outputs header strong { word-break: break-all; min-width: 0; }
 .buttons.stack { grid-template-columns: 1fr; }
 .buttons.stack button, .buttons.stack .button { flex-direction: row; justify-content: center; align-items: center !important; }
+
+/* ---- usb.html: a real Neo over WebUSB ---- */
+.usb-layout { max-width: 860px; margin: 0 auto; padding-block: 8px 40px; display: grid; gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: clamp(16px, 3vw, 24px); min-width: 0; }
+.card h2 { margin: 0 0 8px; font-size: 18px; }
+.card h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 0 8px; }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.card-head h2 { margin: 0; }
+.steps { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 4px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.device-info { font: 13px ui-monospace, Menlo, monospace; background: var(--bg-2); padding: 8px 10px; border-radius: 8px; }
+.pill.link { text-decoration: none; color: inherit; }
+.pill.link:hover { border-color: var(--accent); }
+.neo-files { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.neo-files li { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.neo-files header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--bg-2); flex-wrap: wrap; }
+.neo-files header strong { flex: 1; min-width: 0; }
+.neo-files header span { color: var(--muted); font-size: 12px; }
+.neo-files header button { padding: 3px 8px !important; font-size: 12px; }
+.neo-files pre { margin: 0; padding: 10px; max-height: 220px; overflow: auto; font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; }
+.neo-applets { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.neo-applets li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.neo-applets li .meta { flex: 1; min-width: 0; }
+.neo-applets li.removed { opacity: .55; }
+.neo-applets li button { padding: 3px 10px !important; font-size: 12px; }
+.confirm { margin-top: 12px; padding: 12px; border-radius: 12px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.confirm p { flex-basis: 100%; margin: 0 0 4px; }
+.log { list-style: none; margin: 0; padding: 0; font: 12px/1.5 ui-monospace, Menlo, monospace; max-height: 200px; overflow: auto; color: var(--muted); }
+.log li.error { color: var(--danger); }
+.log li.ok { color: var(--ok); }
+body.working [data-job] { opacity: .5; pointer-events: none; }
+.usb-page .topbar { max-width: 860px; }

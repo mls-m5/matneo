@@ -29,6 +29,8 @@ Emscripten, inside a page that looks like the device: `web/index.html`, `web/sty
 - Dropping a `.os3kapp` on the running page installs it; dropping a `.txt` imports it into the
   file chosen under Ports.
 - Light and dark follow the system setting.
+- "Real Neo →" in the top bar opens `usb.html`: files and applets on a real Neo over WebUSB
+  ([web-usb.md](web-usb.md)).
 
 ## Building and running locally
 
