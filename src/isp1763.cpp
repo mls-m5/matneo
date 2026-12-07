@@ -31,6 +31,7 @@ void Isp1763::reset() {
     _hcInterrupt = 0x0040;
     _statusStage = false;
     _dataStage = false;
+    _controlWrite = false;
     endpoint(0, true).length = ep0MaxPacket;
     endpoint(0, false).length = ep0MaxPacket;
     setReg(InterruptConfiguration, 0x00fc);
@@ -288,7 +289,7 @@ void Isp1763::busReset() {
         ep.stalled = false;
     }
     _setupBuffer = Buffer{};
-    _statusStage = _dataStage = false;
+    _statusStage = _dataStage = _controlWrite = false;
     raise(IntBusReset);
 }
 

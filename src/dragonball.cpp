@@ -165,6 +165,10 @@ void DragonBall::reset() {
     _timerStatusRead = {};
     _rtcSubsecond = 0;
     for (auto &fifo : _uartReceive) fifo.clear();
+    _uartTransmit = {}; // a byte being sent or queued does not survive a reset
+    _uartIdleCycles = {};
+    _uartOverrun = {};
+    _uartLastReceived = {};
     updateClock();
 }
 

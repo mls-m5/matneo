@@ -157,7 +157,7 @@ std::optional<UsbDeviceInfo> UsbHost::enumerate() {
     if (!config || config->size() < 9) return std::nullopt;
     const uint16_t total = static_cast<uint16_t>((*config)[2] | (*config)[3] << 8);
     config = control(0x80, 6, 0x0200, 0, total);
-    if (!config) return std::nullopt;
+    if (!config || config->size() < 9) return std::nullopt; // bConfigurationValue is byte 5
     info.configuration = *config;
     for (size_t i = 0; i + 1 < config->size() && (*config)[i] > 0; i += (*config)[i]) {
         const uint8_t type = (*config)[i + 1];

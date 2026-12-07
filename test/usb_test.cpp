@@ -216,6 +216,29 @@ TEST_CASE("UsbHost enumerates a device and talks bulk through the chip") {
     EXPECT_EQ(reply[2], 4);
 }
 
+TEST_CASE("a bus reset ends a control write: no status packet without a new SETUP") {
+    Isp1763 chip;
+    chip.setup({0x21, 9, 0, 2, 0, 0, 1, 0});
+    selectEndpoint(chip, 0x00);
+    chip.write8(Isp1763::ControlFunction, 0x04); // DSEN
+    EXPECT_TRUE(chip.out(0, {0xe0}) == H::Ack);
+    chip.busReset(); // before the firmware read the data
+    H handshake{};
+    EXPECT_FALSE(chip.in(0, handshake).has_value());
+    EXPECT_TRUE(handshake == H::Nak);
+}
+
+TEST_CASE("UsbHost refuses a configuration descriptor shorter than its header") {
+    Isp1763 chip;
+    FakeFirmware firmware{chip};
+    firmware.configuration[2] = 4; // wTotalLength 4: the full read returns 4 bytes
+    UsbHost host{chip, [&](double) { firmware.service(); }};
+    chip.setVbus(true);
+    chip.write16(Isp1763::OtgControlSet, 0x0081);
+    EXPECT_TRUE(host.waitForConnect(0.1));
+    EXPECT_FALSE(host.enumerate().has_value());
+}
+
 TEST_CASE("HID usages to text") {
     EXPECT_EQ(usb::hidUsageToText(0x04, false), "a");
     EXPECT_EQ(usb::hidUsageToText(0x04, true), "A");

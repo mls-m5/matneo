@@ -191,6 +191,22 @@ TEST_CASE("UART receive: off receiver ignores bytes, OLD DATA after 30 idle bit 
     EXPECT_EQ((db.read16(dragonball::URX2) & 0x30ff), 0x3022); // DATA READY + OLD DATA
 }
 
+TEST_CASE("UART: a reset drops the byte being sent and the queued ones") {
+    DragonBall uart;
+    uart.reset();
+    int sent = 0;
+    uart.onUartTransmit = [&](int, uint8_t) { ++sent; };
+    uart.write16(dragonball::USTCNT2, 0xe100); // UART, RX, TX, 8 bits
+    uart.write8(dragonball::UTX2 + 1, 'A');
+    uart.write8(dragonball::UTX2 + 1, 'B');
+    uart.tick(100); // 'A' is being shifted out, 'B' waits
+    EXPECT_EQ(sent, 0);
+    uart.reset();
+    uart.tick(1000000);
+    EXPECT_EQ(sent, 0);
+    EXPECT_EQ(uart.uartTransmitPending(1), 0u);
+}
+
 TEST_CASE("a falling edge on PG2 switches the power off; power on is a reset") {
     Machine machine;
     // move.b #4,$f431.w (PGDATA); move.b #4,$f430.w (PGDIR); move.b #0,$f431.w
