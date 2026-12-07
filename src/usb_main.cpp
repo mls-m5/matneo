@@ -13,6 +13,8 @@
 //                                   ID is installed is refused unless --replace (remove first)
 //   matneo-usb remove ID --yes      remove the applet with this ID (hex, e.g. FF71)
 //   matneo-usb keyboard             switch the Neo back to keyboard mode
+//   matneo-usb direct               switch the Neo to direct mode and leave it there, for
+//                                   the WebUSB page (browsers may not send the switch)
 //
 // Without --yes, put/install/remove print what they would do and change nothing.
 // --applet ID (hex) selects another applet's files (for example matneo Edit's,
@@ -61,7 +63,7 @@ struct Options {
 int usage() {
     std::fprintf(stderr,
                  "usage: matneo-usb info | files | get N [OUT] | get-all DIR | put N IN [--yes]\n"
-                 "                  | install FILE.os3kapp [--yes] [--replace] | remove ID [--yes] | keyboard\n"
+                 "                  | install FILE.os3kapp [--yes] [--replace] | remove ID [--yes] | keyboard | direct\n"
                  "       [--applet ID]\n"
                  "       [--emulated | --emulated-state FILE] [--save-state FILE] [--dump DIR]\n");
     return 2;
@@ -71,7 +73,7 @@ int usage() {
 bool validCommand(const std::vector<std::string> &args) {
     const std::string &command = args[0];
     const size_t count = args.size() - 1;
-    return ((command == "info" || command == "files" || command == "keyboard") && count == 0) ||
+    return ((command == "info" || command == "files" || command == "keyboard" || command == "direct") && count == 0) ||
            (command == "get" && (count == 1 || count == 2)) || (command == "get-all" && count == 1) ||
            (command == "put" && count == 2) || ((command == "install" || command == "remove") && count == 1);
 }
@@ -233,6 +235,10 @@ int run(NeoProtocol &neo, const Options &options) {
         neo.restart();
         std::fprintf(stderr, "the Neo returns to keyboard mode\n");
     }
+    else if (command == "direct" && args.size() == 1) {
+        std::fprintf(stderr, "the Neo stays in direct mode (081E:BD01, \"Connected to NEO Manager\") until it is "
+                             "unplugged; connect the web page's usb.html now\n");
+    }
     else {
         return usage();
     }
@@ -295,7 +301,7 @@ int runEmulated(const Options &options) {
     int result = 1;
     try {
         result = run(neo, options);
-        if (options.args[0] != "keyboard") returnToKeyboardMode(neo);
+        if (options.args[0] != "keyboard" && options.args[0] != "direct") returnToKeyboardMode(neo);
     } catch (const NeoProtocolError &error) {
         std::fprintf(stderr, "matneo-usb: %s\n", error.what());
     }
@@ -336,7 +342,9 @@ int main(int argc, char **argv) {
         UsbfsTransport transport;
         NeoProtocol neo{transport};
         const int result = run(neo, options);
-        if (transport.wasKeyboardMode() && options.args[0] != "keyboard") returnToKeyboardMode(neo);
+        if (transport.wasKeyboardMode() && options.args[0] != "keyboard" && options.args[0] != "direct") {
+            returnToKeyboardMode(neo);
+        }
         return result;
     }
     catch (const NeoProtocolError &error) {

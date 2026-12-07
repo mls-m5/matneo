@@ -108,6 +108,7 @@ back unchanged on export (tested in the emulator, `usb_import_export`).
   build/matneo-usb install x.os3kapp       # checks the image, shows the plan; --yes does it
   build/matneo-usb remove FF71             # shows what would be removed; --yes does it
   build/matneo-usb keyboard                # back to keyboard mode
+  build/matneo-usb direct                  # switch to direct mode and leave it there (for usb.html)
   build/matneo-usb --emulated info         # the same against the emulated Neo
   ```
 

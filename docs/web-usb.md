@@ -10,7 +10,7 @@ Neo from Chrome or Edge, on a computer or on an Android phone with a USB OTG ada
 Text goes through the direct-mode protocol, not as key presses, so the PC's or phone's
 keyboard layout does not matter: å, ä and ö arrive as they are.
 
-**Status: untested on a real Neo.** The protocol code is the one `matneo-usb` uses and is
+**Status:** the switch from keyboard to direct mode is refused by Chromium (see below); the rest is untested on a real Neo. The protocol code is the one `matneo-usb` uses and is
 tested against the emulated Neo; the WebUSB part is new.
 
 ## How it works
@@ -35,9 +35,15 @@ tested against the emulated Neo; the WebUSB part is new.
 2. The page waits 4 s (the OS ignores the switch during its first seconds after being plugged
    in, [usb.md](usb.md)), then sends NEO Manager's five SET_REPORT requests (class, to the
    device, report 2, bytes `E0`–`E4`).
-   - **Open question:** Chrome does not let pages claim keyboard (HID) interfaces. These
-     requests go to the device and need no claimed interface, so they should pass, but this is
-     not tested.
+   - **Chrome does not allow this** (tried on a real Neo with Brave / Chromium 158:
+     `controlTransferOut` fails with "The transfer was not allowed"). Chromium refuses
+     requests to a device whose interfaces are all of a protected class, and in keyboard mode
+     the Neo has only its HID keyboard interface. The page then says so.
+   - The way around it: switch the Neo with **`build/matneo-usb direct`** on a computer (or
+     any NEO Manager-like tool). The Neo stays in direct mode until it is unplugged, and is no
+     keyboard then, so the browser may use it: press Connect and choose it.
+   - On a phone there is no such tool yet, so the page cannot reach a Neo that is plugged in
+     fresh. Text still reaches a phone through the Neo's Send key over USB OTG (keyboard mode).
 3. The Neo re-enumerates as `081E:BD01` (direct mode). That is another device for the
    browser: when it has no permission for it yet, the page shows **Allow direct mode**, which
    asks once more.

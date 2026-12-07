@@ -152,6 +152,13 @@ async function switchToDirectMode(device) {
     }
   }
   await device.close().catch(() => {});
+  if (sent === 0 && lastError && /not allowed/i.test(lastError.message)) {
+    // Chrome does not let pages send requests to a device that is only a
+    // keyboard (seen on a real Neo, Chrome 158). Once in direct mode the Neo
+    // is no keyboard, and the page can talk to it.
+    throw new Error('The browser does not allow the switch to direct mode. Switch the Neo on the computer with '
+      + '"build/matneo-usb direct" (it stays in direct mode until unplugged), then press Connect again.');
+  }
   if (sent === 0) throw new Error('The Neo refused the switch to direct mode: ' + (lastError && lastError.message));
   for (let wait = 0; wait < 60; wait++) {
     const direct = await grantedDirectDevice();
