@@ -27,6 +27,7 @@ server works; the page needs no special headers.
   - "OS 3KNeo Small ROM" at `0x400` is the Small ROM
   - "System 3 Neo" at offset 6 is the OS package
   - Other files, such as a `romdump.os3kos` read from a device, are not used.
+- A file the browser cannot read is named on the status line ("Could not read …").
 - The files are written to `/neo/firmware` in an IDBFS mount (the browser's IndexedDB) and
   are never uploaded anywhere.
 - On later visits they are loaded from IndexedDB and the emulator starts at once.
@@ -39,8 +40,10 @@ server works; the page needs no special headers.
 - RAM and flash are kept in `/neo/neo.state`, also in IndexedDB, with the same format and
   rules as the desktop:
   - saved every 10 s when something changed
-  - saved when the page is hidden or closed (`visibilitychange`/`pagehide` call the
-    exported `matneo_save`)
+  - saved as soon as the page may go away: hidden, frozen or closed (`visibilitychange`,
+    `freeze`, `pagehide` and `beforeunload` call the exported `matneo_save`)
+  - writing IndexedDB is asynchronous: when the browser kills the tab at once, the last
+    seconds (at most the 10 s since the last periodic save) can be lost
   - saved on Ctrl+Shift+Q
 - Every save is followed by `FS.syncfs(false)`.
 - "Forget firmware and state" deletes the IndexedDB database `/neo` and reloads the page.

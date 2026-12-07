@@ -56,7 +56,7 @@ std::string hidUsageToText(uint8_t usage, bool shift) {
 
 UsbNeoTransport::UsbNeoTransport(UsbHost &host, const UsbDeviceInfo &device) : _host(host) {
     for (const auto &ep : device.endpoints) {
-        if ((ep.attributes & 3) != 2) continue; // bulk only
+        if ((ep.attributes & 3) != 2 || ep.maxPacket == 0) continue; // bulk only, and usable
         if (ep.address & 0x80) {
             _in = ep.address & 0x0f;
             _inPacket = ep.maxPacket;

@@ -215,6 +215,13 @@ std::optional<Options> parseOptions(int argc, char **argv) {
             return std::nullopt;
         }
     }
+    for (const auto &event : options.script) {
+        if (!event.key.empty() && !keymap::positionForName(event.key)) {
+            std::fprintf(stderr, "matneo: unknown key '%s' in --press/--type (names as in src/keymap.cpp)\n",
+                         event.key.c_str());
+            return std::nullopt;
+        }
+    }
     if (options.statePath.empty()) options.statePath = defaultStatePath();
     return options;
 }
@@ -439,7 +446,12 @@ private:
         _lastUiCounter = now;
         handleEvents();
         draw(false);
-        if (!_running) throw UsbCancelled{};
+        if (_running) return;
+        if (!_usbWritesFlash) throw UsbCancelled{};
+        if (!_quitNoticed) {
+            std::fprintf(stderr, "matneo: finishing the USB transfer before quitting (it writes the Neo's flash)\n");
+            _quitNoticed = true;
+        }
     }
 
     void setCable(bool plugged) {
@@ -456,6 +468,7 @@ private:
             return;
         }
         _usbBusy = true;
+        _usbWritesFlash = false;
         try {
             setCable(true);
             if (_usbHost->waitForFreshConnect(5) && _usbHost->enumerate()) {
@@ -468,12 +481,17 @@ private:
             }
         } catch (const UsbCancelled &) {
         }
-        _usbBusy = false;
+        endUsbJob();
     }
 
     // A whole NEO Manager style session: plug in, direct mode, `work`, restart, unplug.
-    void directModeSession(const char *what, const std::function<void(NeoProtocol &)> &work) {
+    // A session that writes the Neo's flash or files (`writesFlash`) is not
+    // cancelled by closing the window; if it fails half way, the state file is
+    // not written again, so the last good one is kept.
+    void directModeSession(const char *what, const std::function<void(NeoProtocol &)> &work,
+                           bool writesFlash = false) {
         _usbBusy = true;
+        _usbWritesFlash = writesFlash;
         saveSendText();
         try {
             setCable(false);
@@ -498,13 +516,28 @@ private:
             }
         } catch (const UsbCancelled &) {
             setCable(false);
-            _usbBusy = false;
+            endUsbJob();
             return;
         } catch (const std::exception &e) {
             std::fprintf(stderr, "matneo: USB %s failed: %s\n", what, e.what());
+            if (writesFlash) {
+                _keepLastState = true;
+                std::fprintf(stderr, "matneo: the Neo's flash or files may be half written; the state file %s is "
+                                     "not updated any more in this run (the last saved state is kept)\n",
+                             _options.statePath.string().c_str());
+            }
         }
         setCable(false);
+        endUsbJob();
+    }
+
+    // After a USB job: host commands that came in meanwhile (reset, power).
+    void endUsbJob() {
         _usbBusy = false;
+        _usbWritesFlash = false;
+        const auto pending = std::move(_pendingHostCommands);
+        _pendingHostCommands.clear();
+        for (const auto code : pending) hostCommand(code);
     }
 
     void exportFiles() {
@@ -543,7 +576,7 @@ private:
                 neo.installApplet(image);
                 std::fprintf(stderr, "matneo: installed %s over USB; it is in the Applets menu now\n", path.c_str());
             }
-        });
+        }, true);
     }
 
     void importFiles() {
@@ -557,7 +590,7 @@ private:
                 usb::writeTextFile(neo, neo::appletAlphaWord, index, std::string(bytes.begin(), bytes.end()));
                 std::fprintf(stderr, "matneo: imported %s into AlphaWord file %d\n", path.c_str(), index);
             }
-        });
+        }, true);
     }
 
     void loadMachine() {
@@ -657,7 +690,7 @@ private:
                 std::fprintf(stderr, "matneo: %s %s over USB; it is in the Applets menu now\n",
                              install.replace ? "updated" : "installed", info ? info->name.c_str() : install.path.c_str());
             }
-        });
+        }, true);
     }
 
     void createWindow() {
@@ -727,6 +760,13 @@ private:
             code == SDL_SCANCODE_U || code == SDL_SCANCODE_E || code == SDL_SCANCODE_I || code == SDL_SCANCODE_A;
         if (usbCommand && _usbBusy) {
             std::fprintf(stderr, "matneo: a USB transfer is running\n");
+            return;
+        }
+        if (_usbBusy && (code == SDL_SCANCODE_R || code == SDL_SCANCODE_P)) {
+            // A reset or power change in the middle of a transfer could leave
+            // the flash half programmed: do it when the transfer has ended.
+            _pendingHostCommands.push_back(code);
+            std::fprintf(stderr, "matneo: %s after the USB transfer\n", code == SDL_SCANCODE_R ? "reset" : "power key");
             return;
         }
         switch (code) {
@@ -837,7 +877,7 @@ private:
     void rememberSavedRam() { _savedRam = _session.machine().ram(); }
 
     void save() {
-        if (_options.noState) return;
+        if (_options.noState || _keepLastState) return;
         std::error_code error;
         std::filesystem::create_directories(_options.statePath.parent_path(), error);
         // Write a temporary file and rename it, so a crash never leaves half a state.
@@ -885,6 +925,10 @@ private:
     bool _usbPlugged = false;
     bool _usbKeyboard = false;  // plugged in and enumerated in keyboard mode
     bool _usbBusy = false;      // a blocking USB job runs (nested event handling)
+    bool _usbWritesFlash = false; // ... and it writes the Neo's flash or files: not cancelled
+    bool _quitNoticed = false;
+    bool _keepLastState = false;  // a writing USB job failed: do not overwrite the state file
+    std::vector<SDL_Scancode> _pendingHostCommands; // reset/power keys during a USB job
     uint64_t _lastUiCounter = 0;
     double _scriptTime = 0;
     double _uptime = 0; // emulated seconds since start

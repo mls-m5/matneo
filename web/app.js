@@ -74,13 +74,23 @@ async function addFiles(files) {
     return;
   }
   const skipped = [];
+  const failed = [];
   for (const file of files) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    let bytes;
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch (error) {
+      failed.push(file.name + ' (' + error.message + ')');
+      continue;
+    }
     const target = classify(file.name, bytes);
     if (target) Module.FS.writeFile(firmwareDir + '/' + target, bytes);
     else skipped.push(file.name);
   }
-  if (skipped.length) status('Not used: ' + skipped.join(', '));
+  const notes = [];
+  if (failed.length) notes.push('Could not read: ' + failed.join(', '));
+  if (skipped.length) notes.push('Not used: ' + skipped.join(', '));
+  if (notes.length) status(notes.join('. '));
   Module.FS.syncfs(false, (error) => {
     if (error) console.error('matneo: saving to IndexedDB failed', error);
     checkFirmware();
@@ -110,12 +120,17 @@ window.addEventListener('keydown', (event) => {
   }
 }, true);
 
-// Save when the page is hidden or closed (the C++ side also saves every 10 s).
+// Save as early as possible when the page may go away: hidden (tab switch,
+// minimised, phone screen off), frozen, or closed. Writing IndexedDB is
+// asynchronous, so when the browser kills the tab right away the last
+// seconds can be lost; the C++ side also saves every 10 s (docs/web.md).
 function saveNow() {
   if (started) Module._matneo_save();
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
+document.addEventListener('freeze', saveNow);
 window.addEventListener('pagehide', saveNow);
+window.addEventListener('beforeunload', saveNow);
 
 // Screenshots, Send text and exports: the C++ side writes the file to the
 // in-memory file system and hands it over as a download.

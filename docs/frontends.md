@@ -96,10 +96,15 @@ build/matneo --fresh              # start from the firmware files again
   [usb-transfer.md](usb-transfer.md).
   - Send capture runs inside the frame loop: one interrupt IN poll per emulated millisecond.
   - Export and import are a complete NEO Manager session lasting about 3 emulated seconds.
-    The window keeps redrawing and handling events meanwhile, and closing it cancels the
-    session.
+    The window keeps redrawing and handling events meanwhile.
+    - Closing the window cancels an export. An import or an applet install writes the
+      Neo's flash: closing the window waits until it is done.
+    - Ctrl+Shift+R (reset) and Ctrl+Shift+P (power) during a session are carried out when it
+      has ended.
+    - If an import or install fails half way, the state file is not written again in that
+      run (the last good state is kept; stderr says so).
   - The test options `--press T:KEY`, `--type T:TEXT` and `--host T:LETTER` script a
-    headless run (`desktop_usb` test).
+    headless run (`desktop_usb` test). An unknown key name is an error at start-up.
 
 - **IR**: with `--ir-log`, bytes the Neo sends on UART 2 are printed to stderr as `IR: xx`.
   With `--ir-socket`, they go to the other program.

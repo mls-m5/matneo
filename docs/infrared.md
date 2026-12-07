@@ -142,6 +142,11 @@ build/matneo --ir-socket /tmp/neo-ir --state b.state    # second window
 ```
 
 - The first program listens on the Unix domain socket and the second connects.
+  - Each program first tries to connect; a socket file nobody answers on is removed.
+  - If both start at the same moment and both end up listening, the one whose socket file
+    was replaced notices within 0.1 s and connects to the other.
+  - Records wait in an output buffer while the socket is full (up to 1 MiB), so they are
+    never split or lost.
 - Each byte A's UART 2 sends goes over the socket with A's baud rate and IrDA flag (6 bytes
   per record).
 - The receiver feeds the bytes into its UART 2 no faster than one character time each. To do

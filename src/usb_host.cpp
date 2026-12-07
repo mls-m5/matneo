@@ -85,7 +85,7 @@ std::optional<std::vector<uint8_t>> UsbHost::control(uint8_t requestType, uint8_
                 continue;
             }
             result.insert(result.end(), packet->begin(), packet->end());
-            if (packet->size() < 64) break; // short packet ends the data stage
+            if (packet->size() < _maxPacket0) break; // short packet ends the data stage
             wait(retryInterval);
         }
         result.resize(std::min<size_t>(result.size(), wLength));
@@ -141,9 +141,15 @@ std::optional<std::vector<uint8_t>> UsbHost::control(uint8_t requestType, uint8_
 std::optional<UsbDeviceInfo> UsbHost::enumerate() {
     _chip.busReset();
     wait(0.02);
+    _maxPacket0 = 64;
     UsbDeviceInfo info;
     auto device = control(0x80, 6, 0x0100, 0, 18); // GET_DESCRIPTOR device
     if (!device || device->size() < 18) return std::nullopt;
+    if ((*device)[7] == 0) {
+        log("bMaxPacketSize0 is 0: not a valid device");
+        return std::nullopt;
+    }
+    _maxPacket0 = (*device)[7];
     if (!control(0x00, 5, 1, 0, 0)) return std::nullopt; // SET_ADDRESS 1
     wait(0.005);
     device = control(0x80, 6, 0x0100, 0, 18);
@@ -163,8 +169,12 @@ std::optional<UsbDeviceInfo> UsbHost::enumerate() {
         const uint8_t type = (*config)[i + 1];
         if (type == 4 && i + 5 < config->size()) info.interfaceClass = (*config)[i + 5];
         if (type == 5 && i + 6 < config->size()) {
-            info.endpoints.push_back({(*config)[i + 2], (*config)[i + 3],
-                                      static_cast<uint16_t>((*config)[i + 4] | (*config)[i + 5] << 8)});
+            const auto maxPacket = static_cast<uint16_t>(((*config)[i + 4] | (*config)[i + 5] << 8) & 0x7ff);
+            if (maxPacket == 0) {
+                log("an endpoint with wMaxPacketSize 0: not a valid configuration");
+                return std::nullopt;
+            }
+            info.endpoints.push_back({(*config)[i + 2], (*config)[i + 3], maxPacket});
         }
     }
     if (!control(0x00, 9, (*config)[5], 0, 0)) return std::nullopt; // SET_CONFIGURATION
@@ -218,6 +228,7 @@ std::vector<uint8_t> UsbHost::bulkIn(int endpoint, size_t length, uint16_t maxPa
 }
 
 bool UsbHost::bulkOut(int endpoint, const std::vector<uint8_t> &data, uint16_t maxPacket, double timeout) {
+    if (maxPacket == 0) return false; // would never get anywhere
     for (size_t offset = 0; offset < data.size();) {
         const size_t count = std::min<size_t>(maxPacket, data.size() - offset);
         const std::vector<uint8_t> packet(data.begin() + static_cast<long>(offset),
