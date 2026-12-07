@@ -83,9 +83,23 @@ function hasFirmware() {
   return exists(firmwareDir + '/smallos3kneorom.os3kos') && exists(firmwareDir + '/os3kneorom.os3kos');
 }
 
+// AlphaWord Plus (applet ID $A000) among the firmware files. Without any
+// applet the OS starts in "Updater Mode" ("Attach an Updater cable").
+function hasAlphaWord() {
+  let names = [];
+  try { names = Module.FS.readdir(firmwareDir).filter((name) => name.endsWith('.os3kapp')); } catch (e) { return false; }
+  return names.some((name) => {
+    const bytes = Module.FS.readFile(firmwareDir + '/' + name);
+    return bytes.length > 0x16 && bytes[0x14] === 0xa0 && bytes[0x15] === 0x00;
+  });
+}
+
+let startWithoutAlphaWord = false;
+
 function checkFirmware() {
   if (started) return;
-  if (hasFirmware()) start();
+  // A saved state already has its applets in the flash.
+  if (hasFirmware() && (exists(statePath) || hasAlphaWord() || startWithoutAlphaWord)) start();
   else showSetup();
 }
 
@@ -151,10 +165,13 @@ function listFirmware() {
   for (const name of ['smallos3kneorom.os3kos', 'os3kneorom.os3kos']) {
     add(name + (exists(firmwareDir + '/' + name) ? '' : ' (missing)'), exists(firmwareDir + '/' + name) ? '' : 'missing');
   }
+  const alphaWord = hasAlphaWord();
+  add('AlphaWord Plus (alphawordplus*.os3kapp)' + (alphaWord ? '' : ' (missing)'), alphaWord ? '' : 'missing');
   let applets = [];
   try { applets = Module.FS.readdir(firmwareDir).filter((name) => name.endsWith('.os3kapp')); } catch (e) { /* none */ }
-  if (applets.length) add(applets.length + ' applet' + (applets.length === 1 ? '' : 's'));
+  if (applets.length) add(applets.length + ' applet' + (applets.length === 1 ? '' : 's') + ' in all');
   for (const name of skippedFiles) add(name + ' (not used)', 'skipped');
+  $('start-anyway').hidden = !(hasFirmware() && !alphaWord);
 }
 
 async function addFirmwareFiles(files) {
@@ -179,6 +196,10 @@ async function addFirmwareFiles(files) {
 }
 
 $('firmware-files').addEventListener('change', (event) => addFirmwareFiles(event.target.files));
+$('start-anyway').addEventListener('click', () => {
+  startWithoutAlphaWord = true;
+  checkFirmware();
+});
 document.addEventListener('dragover', (event) => {
   event.preventDefault();
   $('drop').classList.add('drag');

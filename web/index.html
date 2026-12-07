@@ -50,10 +50,14 @@
         <input id="firmware-files" type="file" multiple accept=".os3kos,.os3kapp,.OS3KApp">
         <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span><strong>Choose files</strong> or drop them here</span>
-        <small><code>smallos3kneorom.os3kos</code> and <code>os3kneorom.os3kos</code> are required;
-          <code>.os3kapp</code> applets such as AlphaWord Plus and the fonts are optional.</small>
+        <small><code>smallos3kneorom.os3kos</code>, <code>os3kneorom.os3kos</code> and AlphaWord Plus
+          (<code>alphawordplus*.os3kapp</code>) are needed; other <code>.os3kapp</code> applets such as the
+          Control Panel and the fonts are welcome. Select them all at once.</small>
       </label>
       <ul class="found" id="found"></ul>
+      <p id="start-anyway-box"><button type="button" id="start-anyway" hidden>Start without AlphaWord</button></p>
+      <p class="hint">Without any applet the Neo starts in <em>Updater Mode</em> ("Attach an Updater cable"). Then
+        install an applet under Applets, and the Neo starts normally.</p>
       <p class="hint">The files stay in this browser (IndexedDB). Nothing is uploaded.</p>
     </section>
   </section>
