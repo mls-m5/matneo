@@ -40,6 +40,7 @@ static int currentFile = 0;               /* 0..7 */
 static int fileId = 0;                    /* OS id of the current file, 0 = none */
 static uint32_t cursors[fileCount];       /* cursor per file while the applet runs */
 static int unsavedEdits = 0;
+static int fileTooLarge = 0;              /* the file is longer than the buffer: never saved */
 static const char *statusMessage = 0;     /* shown once on the status row */
 static KeyboardLayout pcLayout = LAYOUT_SWEDISH; /* the computer's layout for Send */
 static int usbAttached = 0;
@@ -66,10 +67,17 @@ static int findOrCreateFile(int slot) {
 static void loadFile(int slot) {
     currentFile = slot;
     fileId = findOrCreateFile(slot);
+    fileTooLarge = 0;
     uint32_t length = 0;
     if (fileId > 0 && FileOpen((uint32_t)fileId, NEO_FILE_OPEN_REWIND) > 0) {
         const int32_t size = FileQuerySize((uint32_t)fileId);
         if (size > 0) {
+            /* A longer file (from NEO Manager or neotools) is shown in part and
+             * never written back, which would cut it. */
+            if ((uint32_t)size > textCapacity) {
+                fileTooLarge = 1;
+                statusMessage = "File over 16 KB: read only";
+            }
             const uint32_t wanted = (uint32_t)size < textCapacity ? (uint32_t)size : textCapacity;
             const int32_t read = FileReadBuffer((uint32_t)fileId, text, wanted);
             if (read > 0) length = (uint32_t)read;
@@ -88,6 +96,10 @@ static void loadFile(int slot) {
 static void saveFile(void) {
     cursors[currentFile] = editor.cursor;
     if (!editor.modified || fileId <= 0) return;
+    if (fileTooLarge) {
+        statusMessage = "File over 16 KB: not saved";
+        return;
+    }
     int ok = 0;
     if (FileOpen((uint32_t)fileId, NEO_FILE_OPEN_REWIND) > 0) {
         const int32_t written =
@@ -225,17 +237,21 @@ static void copySelection(int cut) {
 }
 
 static void paste(void) {
-    editorDeleteSelection(&editor);
     /* Plain text: AlphaWord's clipboard holds formatting codes. Older OS
      * versions may write up to the raw length in plain mode (betawise
-     * os3k_file.h), so there must be room for that too. */
+     * os3k_file.h), so there must be room for that too. The selection is
+     * replaced only when something is pasted. */
     const uint32_t raw = ClipboardGetLength(NEO_CLIPBOARD_RAW);
     const uint32_t length = ClipboardGetLength(NEO_CLIPBOARD_PLAIN);
     if (length == 0) return;
-    if ((raw > length ? raw : length) > textCapacity - editor.length) {
+    uint32_t start = 0;
+    uint32_t end = 0;
+    const uint32_t selected = editorSelection(&editor, &start, &end) ? end - start : 0;
+    if ((raw > length ? raw : length) > textCapacity - editor.length + selected) {
         statusMessage = "No room to paste";
         return;
     }
+    editorDeleteSelection(&editor);
     /* Read into the free space after the text, then move it to the cursor. */
     const int32_t read = ClipboardGet(text + editor.length, length, NEO_CLIPBOARD_PLAIN);
     if (read > 0) editorInsertFromTail(&editor, (uint32_t)read);

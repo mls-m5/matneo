@@ -132,16 +132,25 @@ FileAttributes neo::parseFileAttributes(int index, std::span<const uint8_t> raw)
 // --------------------------------------------------------------------- text
 
 std::string neo::neoTextToUtf8(std::span<const uint8_t> text) {
+    const auto literal = [](std::string &out, uint8_t c) {
+        if (c >= 0x80 && c < 0xa0) appendUtf8(out, cp1252High[c - 0x80] ? cp1252High[c - 0x80] : '?');
+        else appendUtf8(out, c);
+    };
     std::string out;
     for (size_t i = 0; i < text.size(); ++i) {
         const uint8_t c = text[i];
         if (c == 0x0d) out += '\n';
         else if (c == 0x81) out += ' ';
         else if (c == 0x8d) out += '\t';
-        else if (c == 0xad || c == 0x8f) continue;
-        else if (c == 0xb0 && i + 1 < text.size()) appendUtf8(out, text[++i]); // escaped literal
-        else if (c >= 0x80 && c < 0xa0) appendUtf8(out, cp1252High[c - 0x80] ? cp1252High[c - 0x80] : '?');
-        else appendUtf8(out, c);
+        else if (c == 0xad) out += '-'; // line-breaking hyphen
+        else if (c == 0x8f) continue;
+        else if (c == 0xb0 && i + 2 < text.size() && text[i + 2] == 0xb0) {
+            // B0 x B0: x taken literally (NEO Manager's escape; the OS 3.14
+            // shows B0 A3 B0 as £). Any other B0 is a typed degree sign.
+            literal(out, text[i + 1]);
+            i += 2;
+        }
+        else literal(out, c);
     }
     return out;
 }
@@ -164,8 +173,12 @@ std::vector<uint8_t> neo::utf8ToNeoText(const std::string &text) {
             out.push_back(0x0d);
             continue;
         }
+        if (codepoint == 0xb0) {
+            // As the escape B0 B0 B0: a raw B0 would read as an escape before "x°".
+            out.insert(out.end(), {0xb0, 0xb0, 0xb0});
+            continue;
+        }
         if (codepoint >= 0xa0 && codepoint <= 0xff) {
-            if (codepoint == 0xb0 || codepoint == 0xad) out.push_back(0xb0); // escape the special codes
             out.push_back(static_cast<uint8_t>(codepoint));
             continue;
         }

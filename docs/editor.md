@@ -62,7 +62,9 @@ the same way (neotools and NEO Manager read files per applet; see
 
 - On first opening the editor creates the eight files (`FileCreate(0,
   "File n", 512, 512)` and `FileAccessTag`, as AlphaWord does at its start).
-- The open file is edited in a RAM copy (at most 16 KiB). It is written back
+- The open file is edited in a RAM copy (at most 16 KiB; a longer file, from NEO Manager or
+  neotools, is shown up to 16 KiB and is read only: "File over 16 KB", never written back,
+  so it is not cut). It is written back
   when leaving the editor (Esc, the Applets key: `MSG_KILLFOCUS`), when
   switching files and after 64 keys with unsaved changes: `FileOpen(id,
   rewind)`, `FileWriteBuffer(overwrite)`, `FileSetCurrentLength(length)`,
