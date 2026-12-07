@@ -220,6 +220,9 @@ EMSCRIPTEN_KEEPALIVE const char *neo_web_remove_applet(int id) {
 // Back to keyboard mode (the Neo leaves direct mode and re-enumerates).
 EMSCRIPTEN_KEEPALIVE const char *neo_web_restart() {
     return runJob([](NeoProtocol &neo) {
+        // As matneo-usb: the restart command is only answered in the system applet.
+        neo.reset();
+        neo.switchApplet(neo::appletSystem);
         neo.restart();
         return std::string{"{\"ok\":true}"};
     });

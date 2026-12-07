@@ -207,6 +207,48 @@ MatneoInfrared.onActivity(({direction, count}) => ...);  // 'send' or 'receive',
     overwrite Neo 1's state) and keeps its own state in the IndexedDB database `/neo-2`.
     "Forget firmware and state" deletes all of them.
 
+## Raw USB bridge (testing the WebUSB page)
+
+The page for a real Neo over WebUSB is tested against the emulated Neo. A fake
+`navigator.usb` (`test/web/fake_webusb.js`) in that page's tab forwards every device call
+over `BroadcastChannel('matneo-usb-bridge')` to a tab that runs the emulator. That tab
+answers through these exports (`src/desktop_main.cpp`, web build only):
+
+| Export | What it does |
+|---|---|
+| `matneo_usb_bridge_plug()` | Plugs the cable in and enumerates as a PC would. Returns the product ID (`0xBD04` keyboard mode, `0xBD01` direct mode), or 0. After the switch to direct mode it instead waits for the Neo to leave the bus and come back. |
+| `matneo_usb_bridge_info()` | JSON: `vendor`, `product`, `interfaceClass`, `endpoints` (`address`, `attributes`, `maxPacket`). |
+| `matneo_usb_bridge_control(requestType, request, value, index, ptr, len)` | A control transfer: OUT sends `len` bytes from `ptr`; IN writes up to `len` bytes there. Returns the byte count or -1 (STALL, timeout). The HID SET_REPORT with data `E4` (the last of `E0`..`E4`) marks the switch to direct mode. |
+| `matneo_usb_bridge_out(ptr, len)` | Bulk OUT in max-size packets. Returns `len` or -1. |
+| `matneo_usb_bridge_in(ptr, maxLen, timeoutMs)` | Bulk IN: packets until a short one or `maxLen` bytes. Returns the count, or -1 when nothing came within `timeoutMs` of emulated time. |
+| `matneo_usb_bridge_unplug()` | Pulls the cable and ends the bridge. |
+
+- Each call runs the emulated Neo through `UsbHost` (`usbAdvance`) until the transfer is
+  done, so it blocks the emulator tab for that long.
+- Between calls the frame loop runs in 1 ms slices and sends a start-of-frame every
+  millisecond, so the bus stays alive while the page thinks.
+- `matneo_status().usb` is `"bridge"` while it is active. `_malloc`, `_free` and `HEAPU8`
+  are exported for the buffers.
+- The fake device behaves like a real one:
+  - `requestDevice` plugs in and enumerates.
+  - After `E4` the old device fires `disconnect` and the direct-mode device fires
+    `connect`; `getDevices()` and a second `requestDevice()` return the new device.
+  - `transferIn` waits until data comes, as a real transfer does. It polls the bridge in
+    250 ms steps of emulated time.
+  - `controlTransferOut` uses `requestType`/`recipient` as WebUSB does. `class` + `device`
+    is `0x20`.
+- Timing that matters on a real Neo too: right after enumeration the OS is about 3 s in its
+  keyboard start-up. Direct mode entered in that window is dropped again when it ends. Wait
+  about 4 s after the BD04 device appears before the SET_REPORTs, as NEO Manager users always
+  do (`usb::keyboardSettleSeconds` in `src/usb_neo_transport.h`; [usb.md](usb.md)).
+- `web_usb_bridge` (ctest, same conditions as `web_page`, `test/web/usb_bridge_test.mjs`)
+  checks the bridge without the WebUSB page:
+  - It boots the emulator tab and opens a second tab with the fake.
+  - It expects BD04, then `disconnect`/`connect` with BD01.
+  - On the bulk endpoints it sends `?\xFF\0reset` and `?Swtch\0\0` and expects the
+    answer `Switched`.
+- `web_usb_page` runs the WebUSB page itself through the bridge ([web-usb.md](web-usb.md#test)).
+
 ## How the C++ side differs (`__EMSCRIPTEN__`)
 
 - `main()` creates the `App` once and hands `App::frame()` to `emscripten_set_main_loop_arg`

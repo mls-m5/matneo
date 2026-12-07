@@ -61,3 +61,26 @@ On Linux, Chrome needs the same udev permissions as `matneo-usb` and neotools
   Then a Neo already in direct mode still works: switch it with `matneo-usb info` or neotools
   on a computer first, or tell us what the log said.
 - **Timeouts:** unplug, wait, plug in, wait 5 s and connect again.
+
+## Test
+
+`web_usb_page` (web ctest, under the same conditions as `web_page`; `test/web/usb_page_test.mjs`)
+runs this page in headless Chrome against the **emulated** Neo. A fake `navigator.usb`
+(`test/web/fake_webusb.js`) forwards every WebUSB call to a second tab that runs the
+emulator, through its raw USB bridge ([web.md](web.md#raw-usb-bridge-testing-the-webusb-page)).
+
+1. The emulator tab boots and types `hello usb` into AlphaWord File 1.
+2. Connect: the page sees BD04 and sends the five SET_REPORTs. The fake fires `disconnect`
+   and `connect`, and the page opens BD01.
+3. Read all files: File 1 has `hello usb`.
+4. File 2 is replaced with a UTF-8 file with å ä ö Å Ä Ö. The page reads it back.
+5. Install… Hello matneo from the bundled applets. The emulated Neo's `matneo_applets()`
+   then lists `FF70`.
+6. Disconnect: the restart command must be answered.
+
+Any error line in the page's log fails the test. The test saves `.tmp/build-web/usb-page.png`;
+`MATNEO_PAGE_TEST_VERBOSE=1` also logs every bridge call.
+
+The test found that the restart command (Disconnect) is only answered in the system applet:
+`neo_web_restart` now sends `reset` and switches to it first, as `matneo-usb` does.
+
