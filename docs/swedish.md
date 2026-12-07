@@ -1,8 +1,12 @@
 # Writing Swedish on the Neo
 
-There are three ways to write å ä ö: the stock firmware's Option combinations, the Swedish
-fonts in the backup (a display trick for sending text to a Swedish PC), and our applet
-matneo Edit. The facts below were checked in matneo with the user's UK firmware (OS 3.14,
+There are four ways to write å ä ö:
+- the stock firmware's Option combinations;
+- the Swedish fonts in the backup (a display trick for sending text to a Swedish PC);
+- the user's own remapped Swedish Dvorak font, made with their `neo-font-editor`;
+- our applet matneo Edit.
+
+ The facts below were checked in matneo with the user's UK firmware (OS 3.14,
 `applets-uk`); the ctest `swedish_font` types both of the first two and compares the screen
 with `test/expected/swedish-font.png`.
 
@@ -82,7 +86,61 @@ Things to know:
   installed fonts in flash order.
 - Installing them on the real Neo is done with NEO Manager or neotools, like any applet.
 
-## 3. matneo Edit
+## 3. The user's own font: Swedish Dvorak on a UK Neo
+
+The user types **Swedish Dvorak (Svorak)** on a UK Neo with the stock firmware. Their tool
+[neo-font-editor](https://github.com/mls-m5/neo-font-editor) (with
+[neofontlib](https://github.com/mls-m5/neofontlib); a reference checkout sits in
+`neo-font-editor/`, ignored by git) dumps a font applet to a text file, remaps glyphs and
+encodes it again. Its `remap-scheme-uk-sv-dvorak.md` is the user's layout.
+
+**The idea:**
+- Switch the OS to its own **Dvorak** layout (Option-Cmd-L, then 2).
+- Then redraw the characters that Svorak puts elsewhere. Svorak has å ä ö where US Dvorak
+  has `'` `,` `.`, so those codes get the Swedish glyphs.
+- The punctuation that loses its key moves on to codes that are otherwise unused on a UK
+  keyboard (`\ | ~ £ ¢ ^ [ {`).
+- Each line `X -> Y` means "the code that Y is typed as shows X":
+
+| Physical key (QWERTY label) | Dvorak types | Shows |
+|---|---|---|
+| Q / Shift-Q | `'` / `@` | å / Å |
+| W / Shift-W | `,` / `<` | ä / Ä |
+| E / Shift-E | `.` / `>` | ö / Ö |
+| Z | `;` | `.` |
+| (others) | `\` `\|` `#` `~` `£` `¢` `(` `*` `^` `[` `{` `/` `?` | `<` `>` `'` `*` `#` `@` `)` `(` `&` `+` `?` `,` `;` |
+
+The file stores what Dvorak typed (`'` for å), as with the SV fonts. Shown on the Neo and
+in a Dvorak-to-Svorak text conversion it reads right; NEO Manager's export gives the
+Dvorak characters.
+
+**Steps** (checked in matneo; the font is not committed because it is derived from
+AlphaSmart's Small font):
+
+```sh
+cd neo-font-editor && mkdir build && cd build && cmake .. && make
+./font_editor --dump .../applets-uk/NeoFontSmall.os3kapp --file small.txt
+# in small.txt: a new appletname, fontname and an unused id (e.g. 29072 = $7190)
+./font_editor --encode --file small.txt --out svdvorak.os3kapp --remap remap-scheme-uk-sv-dvorak.md
+build/matneo-check --applet svdvorak.os3kapp ...        # or neotools applets install
+```
+
+- **A bug in the tool:** `loadDump(NeoFont &, path)` in `src/dump.cpp` opens the file but
+  never calls the stream overload that parses it, so `--encode` writes an empty default
+  font ("Unnamed", ID 29040). A one-line fix (`loadDump(font, file);` after the open
+  check) makes it work; the user's repository is not changed here.
+- The README writes `--remap remap-scheme-uk-sv-dvorak.txt`; the file in the repository is
+  `.md`, and the parser reads it as it is.
+- **In matneo** (OS 3.14, the font installed with `--applet`):
+  - select it: Ctrl-Option-Cmd-F and 6 × Down. This must come before switching to
+    Dvorak: the command letters follow the layout, so F is a different key in Dvorak;
+  - switch the layout: Option-Cmd-L, 2, Esc;
+  - type physical Q W E, Shift+Q W E and Z.
+
+  The screen shows **`åäöÅÄÖ.`** (`tools/neo_font.py --diff` lists the 21 changed codes
+  against the stock Small font).
+
+## 4. matneo Edit
 
 Our applet has its own Swedish layout (Cmd-L switches between US and Swedish), with å ä ö on
 the keys right of P and L, as on a Swedish keyboard. It stores real Latin-1 letters, so

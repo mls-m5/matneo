@@ -5,12 +5,13 @@
                                                   default: every code with a non-empty glyph)
     tools/neo_font.py --diff FONT BASE            codes whose glyphs differ, both drawn side by side
 
-Format (docs/file-formats.md, "Font applets"): a 16-byte font header sits just before the
-applet's footer word CAFEFEED (after a two-byte word, plus two bytes of padding in some
-fonts): height, maximum width, maximum glyph bytes, a pad byte, then the file offsets of the
-width table (256 bytes), the offset table (256 big-endian words) and the bitmap. A glyph of
-width w is stored column by column like the LCD: for each band of 8 rows, w bytes with bit 0
-on top.
+Format (docs/file-formats.md, "Font applets"): a 16-byte font information block (height,
+maximum width, maximum glyph bytes, a pad byte, then the file offsets of the width table
+(256 bytes), the offset table (256 big-endian words) and the bitmap). Its offset is taken
+from the applet's loader code (movea.l #x,a0 at $142 and lea (-2,pc,a0.l) at $148, as the
+user's neofontlib does); otherwise the block just before the CAFEFEED footer (two bytes of
+padding in some fonts) is used. A glyph of width w is stored column by column like the LCD:
+for each band of 8 rows, w bytes with bit 0 on top.
 """
 
 import struct
@@ -24,11 +25,18 @@ def load(path):
     if data[:4] != bytes.fromhex("c0ffeead"):
         raise SystemExit(f"{path}: not a SmartApplet")
     end = data.rfind(FOOTER)
-    for back in (16, 18):
-        h = end - back
+    candidates = []
+    if data[0x142:0x144] == b"\x20\x7c" and data[0x148:0x14b] == b"\x41\xfb\x88":
+        displacement = data[0x14b] - 256 if data[0x14b] >= 128 else data[0x14b]
+        candidates.append(0x14a + displacement + struct.unpack(">I", data[0x144:0x148])[0])
+    candidates += [end - 16, end - 18]
+    for h in candidates:
+        if not 0 <= h <= len(data) - 16:
+            continue
         height, max_width, max_bytes = data[h], data[h + 1], data[h + 2]
         widths, offsets, bitmap = struct.unpack(">III", data[h + 4:h + 16])
-        if offsets - widths == 256 and 0 < bitmap < widths < len(data) and offsets + 512 <= len(data):
+        # the offset table follows the 256 widths, word aligned (Medium: a pad byte)
+        if offsets - widths in (256, 257) and 0 < bitmap < widths < len(data) and offsets + 512 <= len(data):
             return dict(data=data, height=height, max_width=max_width, max_bytes=max_bytes,
                         widths=widths, offsets=offsets, bitmap=bitmap)
     raise SystemExit(f"{path}: no font header in front of the footer")
@@ -79,4 +87,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    try:
+        sys.exit(main(sys.argv))
+    except BrokenPipeError:  # piped into head
+        sys.exit(0)

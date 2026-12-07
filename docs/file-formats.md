@@ -212,15 +212,27 @@ For the emulator this means:
   - betawise `fonts/FontApplet.c` and `fontgen.py` write this format
   - `os3k_display.h` has the `FontHeader_t` layout
   - the ROM system fonts are returned by `CallSysInt(0x0700/0x4000)`
-- Layout, found in all 19 font applets of the backup (`tools/neo_font.py` reads it):
-  - The 16-byte font header sits just in front of the footer `CAFEFEED`, followed by a
-    two-byte word (`02 xx`), plus two bytes of padding in Extra Large.
-  - Header fields: height, maximum width and maximum glyph bytes (one byte each), a pad
-    byte, then three long words: the file offsets of the width table, the offset table and
-    the bitmap. The applet's init code (e.g. SVtech6 `$0138`) copies the header to its A5
-    data and adds the applet's address to the three offsets.
+- Layout, found in all 19 font applets of the backup and in what the user's
+  [neofontlib](https://github.com/mls-m5/neofontlib) (used by their `neo-font-editor`)
+  writes; `tools/neo_font.py` reads it:
+  - The 16-byte **font information block**: height, maximum width and maximum glyph bytes
+    (= maximum width × bytes per column; one byte each), a pad byte, then three long words:
+    the file offsets of the width table, the offset table and the bitmap.
+  - It sits directly in front of the footer `CAFEFEED`, except in Extra Large, which has
+    two bytes of padding first. (Earlier versions of this page took the last word of the
+    block, the bitmap offset `$000002xx`, for a separate `02 xx` word.)
+  - Where it is: every font applet has the same loader code. It finds the block with
+    `movea.l #x,a0` at `$142` and `lea (-2,pc,a0.l),a0` at `$148`, so the block is at
+    `$14A − 2 + x`. neofontlib finds it the same way, and so does `neo_font.py`, which falls
+    back to the footer if the code differs.
+  - At `MSG_INIT` the loader (e.g. `$0138`) copies the block to its A5 data and adds the
+    applet's address to the three offsets.
+  - neofontlib writes a new font from that fixed loader code (taken from a stock font) plus
+    the font name at `$1F2`, the bitmap, the width table, the offset table and the block,
+    and patches the loader's `movea.l` operands to the new block.
   - Width table: 256 bytes, one per character code. Offset table: 256 big-endian words,
-    each glyph's offset into the bitmap.
+    each glyph's offset into the bitmap. It starts right after the widths or, when they
+    begin at an odd offset (Medium), one pad byte later.
   - A glyph of width w is stored like the LCD's RAM: for each band of 8 rows, w column
     bytes, bit 0 on top.
   - Messages: 1 returns the name (e.g. "Custom Font 1"), 2 the header in A5, and 6 the
