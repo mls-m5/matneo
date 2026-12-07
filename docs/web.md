@@ -52,6 +52,17 @@ cd build-web && python3 -m http.server 8000
 server as it is; the page needs no special headers. `emcmake cmake -S . -B .tmp/build-web`
 does the same as the preset ([building.md](building.md)).
 
+## GitHub Pages
+
+`.github/workflows/ci.yml` publishes `build-web/` on GitHub Pages after every push to
+`main`, once the native, applets and web jobs pass. The `web` job builds the site with
+emsdk 3.1.74 and the Bootlin m68k toolchain (so `applets/` holds our applets), and uploads it
+as the Pages artifact; the `pages` job deploys it.
+
+One-time setup in the repository: **Settings → Pages → Build and deployment → Source:
+GitHub Actions**. The site is then at `https://<user>.github.io/<repo>/`. Pages serves
+https, so the WebUSB page (`usb.html`) works there too ([web-usb.md](web-usb.md)).
+
 ## Our own applets on the site
 
 When the m68k gcc is found (`MATNEO_APPLET_SDK`, see [applet-sdk.md](applet-sdk.md)), the web

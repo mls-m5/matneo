@@ -126,6 +126,10 @@ jobs:
     timeout-minutes: 30
     env:
       EMSDK_VERSION: '3.1.74'
+      # The same m68k toolchain as the applets job, so the site offers our applets.
+      TOOLCHAIN: m68k-68xxx--uclibc--stable-2025.08-1
+      TOOLCHAIN_URL: https://toolchains.bootlin.com/downloads/releases/toolchains/m68k-68xxx/tarballs/m68k-68xxx--uclibc--stable-2025.08-1.tar.xz
+      TOOLCHAIN_SHA256: bd065f2539e8ac03fdbe6fbb8b94f02c73337a828e958cc8e6fe27219c0b919e
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -144,13 +148,33 @@ jobs:
           "$sdk/emsdk" install "$EMSDK_VERSION"
           "$sdk/emsdk" activate "$EMSDK_VERSION"
 
+      - name: Cache the m68k toolchain
+        id: toolchain
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/${{ env.TOOLCHAIN }}.tar.xz
+          key: ${{ env.TOOLCHAIN }}-${{ env.TOOLCHAIN_SHA256 }}
+
+      - name: Download the m68k toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: curl --fail --location --silent --show-error -o "$RUNNER_TEMP/$TOOLCHAIN.tar.xz" "$TOOLCHAIN_URL"
+
+      - name: Check and unpack the m68k toolchain
+        run: |
+          echo "$TOOLCHAIN_SHA256  $RUNNER_TEMP/$TOOLCHAIN.tar.xz" | sha256sum --check
+          tar -xJf "$RUNNER_TEMP/$TOOLCHAIN.tar.xz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$TOOLCHAIN/relocate-sdk.sh"
+
       - name: Build the WebAssembly site and CTest
         # wasm_boot_alphaword (Node) skips without the dumps.
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
-          emcmake cmake --preset web -G Ninja -DCMAKE_BUILD_TYPE=Release
+          emcmake cmake --preset web -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DMATNEO_M68K_PREFIX="$RUNNER_TEMP/$TOOLCHAIN/bin/m68k-buildroot-linux-uclibc-"
           cmake --build --preset web --parallel
-          for file in index.html app.js matneo.js matneo.wasm; do test -s "build-web/$file"; done
+          for file in index.html app.js matneo.js matneo.wasm usb.html matneo-webusb.js applets/applets.json; do
+            test -s "build-web/$file"
+          done
           ctest --preset web --output-on-failure
 
       - name: Upload the site
@@ -159,3 +183,30 @@ jobs:
           name: web-site
           path: build-web
           if-no-files-found: error
+
+      - name: Upload the site for GitHub Pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        with:
+          path: build-web
+
+  # Publishes build-web/ on GitHub Pages after every push to main whose native and
+  # web jobs pass. Needs Settings > Pages > Source: "GitHub Actions" (docs/web.md).
+  pages:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [native, applets, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
