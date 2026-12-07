@@ -44,8 +44,8 @@ layouts, infrared messages). The stages are described in
 - [x] U1: [docs/usb-transfer.md](docs/usb-transfer.md): keyboard mode vs direct mode.
 - [x] U2: the ISP1763A USB controller and a host model: enumeration, keyboard-mode Send, direct mode and NeoProtocol file reads from the emulated Neo ([docs/usb.md](docs/usb.md)).
 - [x] U2b: USB in the frontends: Ctrl+Shift+U plugs the cable and captures Send as text, Ctrl+Shift+E exports the files, Ctrl+Shift+I imports ([docs/usb.md](docs/usb.md)).
-- [x] U4: install and remove applets over USB: works against the emulated Neo (the OS programs our flash model); `matneo-usb install/remove` for a real Neo, untested on hardware.
-- [x] U3: `matneo-usb` for a real Neo (Linux usbfs): list, get, put files ([docs/usb-transfer.md](docs/usb-transfer.md)); not yet tried on hardware.
+- [x] U4: install and remove applets over USB: works against the emulated Neo (the OS programs our flash model); `matneo-usb install` works on the owner's Neo (2026-12-07).
+- [x] U3: `matneo-usb` for a real Neo (Linux usbfs): list, get, put files ([docs/usb-transfer.md](docs/usb-transfer.md)); works on the owner's Neo.
 
 ## Compatibility and infrastructure
 
@@ -58,5 +58,6 @@ layouts, infrared messages). The stages are described in
 - [x] USB printing: the ISP1763A host controller, its internal hub and a virtual printer; F9 prints File 1 to a text file ([docs/usb.md](docs/usb.md)).
 - [x] Swedish Dvorak and Svorak layouts in matneo Edit (typing and Send).
 - [ ] NEO 2 radio (wireless applets).
-- [ ] Try `matneo-usb`, matneo Edit and IR Terminal on the real Neo ([docs/real-neo.md](docs/real-neo.md)).
+- [x] `matneo-usb`, matneo Edit and Bounce on the real Neo ([docs/real-neo.md](docs/real-neo.md)).
+- [ ] IR Terminal on the real Neo; note the device's OS build (`matneo-usb info`).
 - [ ] Try the web build in a real browser.

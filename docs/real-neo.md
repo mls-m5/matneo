@@ -4,6 +4,21 @@ Everything in matneo runs the 2012 OS from NEO Manager 3.9 (`os3kneorom.os3kos` 
 backup). The user's device most likely runs an older OS. This page collects what that
 means for matneo Edit, IR Terminal and the SDK, and how to try them safely.
 
+## Tried on the owner's Neo (2026-12-07)
+
+- `matneo-usb` (Linux, usbfs): `info`, `get-all` and `install` work; after the udev rule
+  (`tools/install_udev_rule.sh`) no root is needed. The first command after installing the
+  rule needed the Neo plugged in again.
+- matneo Edit and Bounce, installed with `matneo-usb install`, run on the device; the owner
+  finds matneo Edit nicer to use than AlphaWord.
+- The WebUSB page (`usb.html`, [web-usb.md](web-usb.md)): Chromium (Brave 158) refuses the
+  switch from keyboard to direct mode ("The transfer was not allowed"); with the Neo switched
+  by `matneo-usb direct` first, the page works.
+- After the batteries ran flat, the Neo asked the lithium-battery question on the next start
+  (answer Y).
+- Not yet checked: which OS build the device answers with (`matneo-usb info`'s first line),
+  IR Terminal, and how matneo Edit's selection looks on the device.
+
 Labels: **verified** = checked in the files or in matneo; **reported** = from another
 project's notes; **guess** = reasoning without a test.
 
