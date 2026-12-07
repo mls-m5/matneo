@@ -1,0 +1,57 @@
+# A real Neo in the browser (WebUSB)
+
+`usb.html` (next to the emulator page in `build-web/`) does NEO Manager's jobs for a **real**
+Neo from Chrome or Edge, on a computer or on an Android phone with a USB OTG adapter:
+
+- read every AlphaWord or matneo Edit file as UTF-8 text (copy, download one or all),
+- replace a file with a UTF-8 text file (written, then read back and compared),
+- list, install (also our own applets from `applets/`) and remove applets.
+
+Text goes through the direct-mode protocol, not as key presses, so the PC's or phone's
+keyboard layout does not matter: å, ä and ö arrive as they are.
+
+**Status: untested on a real Neo.** The protocol code is the one `matneo-usb` uses and is
+tested against the emulated Neo; the WebUSB part is new.
+
+## How it works
+
+- `src/webusb_main.cpp` → `matneo-webusb.js`/`.wasm`: the jobs (`neo_web_info`,
+  `neo_web_read_files`, `neo_web_write_file`, `neo_web_check_applet`,
+  `neo_web_install_applet`, `neo_web_remove_applet`, `neo_web_restart`). Each returns a JSON
+  string, `{"error": "..."}` on failure. They use `NeoProtocol` and `neo_manager.h`, shared
+  with `matneo-usb`.
+- WebUSB is asynchronous and the protocol code is not, so the transfers are awaited with
+  WebAssembly JSPI (`-sJSPI`, `EM_ASYNC_JS`): each job is a promise. JSPI is in Chrome and Edge
+  137 and newer; the page says so when it is missing.
+- `web/neo-usb.js` is the transport (`Module.neoUsb.send/receive`) and the page:
+  - bulk transfers of at most 8 bytes, as neotools does on real Neos;
+  - WebUSB cannot cancel a transfer, so an IN transfer that times out is kept and its data
+    goes to the next receive.
+
+## Connecting
+
+1. The Neo (on, in AlphaWord) appears as a USB keyboard, `081E:BD04`. **Connect** asks the
+   browser for it.
+2. The page waits 4 s (the OS ignores the switch during its first seconds after being plugged
+   in, [usb.md](usb.md)), then sends NEO Manager's five SET_REPORT requests (class, to the
+   device, report 2, bytes `E0`–`E4`).
+   - **Open question:** Chrome does not let pages claim keyboard (HID) interfaces. These
+     requests go to the device and need no claimed interface, so they should pass, but this is
+     not tested.
+3. The Neo re-enumerates as `081E:BD01` (direct mode). That is another device for the
+   browser: when it has no permission for it yet, the page shows **Allow direct mode**, which
+   asks once more.
+4. The page claims interface 0 and finds the bulk endpoints.
+5. **Disconnect** sends the restart command: the Neo leaves direct mode and is a keyboard again.
+
+On Linux, Chrome needs the same udev permissions as `matneo-usb` and neotools
+([usb-transfer.md](usb-transfer.md)). On Android no setup is needed; the browser asks.
+
+## When it does not work
+
+- **Nothing to choose in the browser's list:** check the cable and the udev rule; the Neo has
+  to show that it is attached.
+- **"refused the switch to direct mode":** the browser blocked the requests to the keyboard.
+  Then a Neo already in direct mode still works: switch it with `matneo-usb info` or neotools
+  on a computer first, or tell us what the log said.
+- **Timeouts:** unplug, wait, plug in, wait 5 s and connect again.

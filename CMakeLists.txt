@@ -52,6 +52,7 @@ add_library(matneo_core STATIC
     src/keymap.cpp
     src/lcd.cpp
     src/machine.cpp
+    src/neo_manager.cpp
     src/neo_protocol.cpp
     src/png_writer.cpp
     src/usb_host.cpp
@@ -254,11 +255,31 @@ if(EMSCRIPTEN)
         -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString,ccall
     )
     set_target_properties(matneo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${site_dir}" SUFFIX ".js")
-    foreach(asset IN ITEMS index.html style.css app.js keyboard.js infrared.js)
+    foreach(asset IN ITEMS index.html style.css app.js keyboard.js infrared.js usb.html neo-usb.js)
         configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
     endforeach()
 
-    # matneo-check for Node (files through NODERAWFS): the same core compiled
+    # The page for a real Neo over WebUSB (web/usb.html, docs/web-usb.md): the
+    # protocol code of matneo-usb; the transfers are awaited through JSPI.
+    set(webusb_exports neo_web_info neo_web_read_files neo_web_write_file neo_web_check_applet
+        neo_web_install_applet neo_web_remove_applet neo_web_restart)
+    list(TRANSFORM webusb_exports PREPEND "_" OUTPUT_VARIABLE webusb_exported)
+    list(JOIN webusb_exported "," webusb_exported)
+    list(JOIN webusb_exports "," webusb_jspi)
+    add_executable(matneo-webusb src/webusb_main.cpp)
+    target_link_libraries(matneo-webusb PRIVATE matneo_core)
+    target_link_options(matneo-webusb PRIVATE
+        -fwasm-exceptions
+        -sJSPI
+        "-sJSPI_EXPORTS=${webusb_jspi}"
+        "-sEXPORTED_FUNCTIONS=${webusb_exported}"
+        -sEXPORTED_RUNTIME_METHODS=FS,UTF8ToString,ccall
+        -sALLOW_MEMORY_GROWTH=1
+        -sENVIRONMENT=web,node
+    )
+    set_target_properties(matneo-webusb PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${site_dir}" SUFFIX ".js")
+
+
     # to WebAssembly, so ctest in the web build boots the real firmware.
     add_executable(matneo-check-node src/check_main.cpp)
     target_link_libraries(matneo-check-node PRIVATE matneo_core)

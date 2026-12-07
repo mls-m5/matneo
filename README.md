@@ -45,7 +45,8 @@ found) are installed automatically, into a saved state over the emulated USB cab
 `--applet FILE` adds others.
 
 Details: [docs/frontends.md](docs/frontends.md). Web version (firmware chosen in the
-browser, kept in IndexedDB): [docs/web.md](docs/web.md).
+browser, kept in IndexedDB): [docs/web.md](docs/web.md). Files and applets on a real Neo from
+Chrome, also on an Android phone: [docs/web-usb.md](docs/web-usb.md).
 
 ## Documentation
 

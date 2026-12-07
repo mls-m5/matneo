@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>matneo USB</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-state="usb" class="usb-page">
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <span class="name">matneo</span>
+    <span class="tagline">Files and applets on a real Neo, over USB</span>
+  </div>
+  <div class="pills">
+    <span class="pill" id="pill-connection"><i></i><b>Not connected</b></span>
+    <a class="pill link" href="index.html"><b>Emulator →</b></a>
+  </div>
+</header>
+
+<main class="usb-layout">
+  <section class="card" id="unsupported" hidden>
+    <h2>This browser cannot talk to USB devices</h2>
+    <p>The page needs WebUSB and WebAssembly JSPI: Chrome or Edge 137 or newer, on a computer or on
+      Android. Firefox and Safari do not have WebUSB.</p>
+  </section>
+
+  <section class="card" id="connect-card">
+    <h2>Connect the Neo</h2>
+    <ol class="steps">
+      <li>Switch the Neo on and open AlphaWord.</li>
+      <li>Plug it in with its USB cable (on a phone through a USB OTG adapter).</li>
+      <li>Wait until the Neo shows that it is attached, then press <strong>Connect</strong> and choose the
+        AlphaSmart device.</li>
+    </ol>
+    <div class="actions">
+      <button type="button" class="primary" id="connect">Connect</button>
+      <button type="button" id="allow-direct" hidden>Allow direct mode</button>
+      <button type="button" id="disconnect" hidden>Disconnect</button>
+    </div>
+    <p class="muted" id="connect-status">The Neo first appears as a keyboard. The page switches it to the mode
+      NEO Manager uses (direct mode); the browser may then ask a second time.</p>
+    <p class="device-info" id="device-info" hidden></p>
+  </section>
+
+  <section class="card" id="files-card" hidden>
+    <div class="card-head">
+      <h2>Files</h2>
+      <div class="inline">
+        <select id="files-applet" aria-label="Applet">
+          <option value="A000">AlphaWord</option>
+          <option value="FF71">matneo Edit</option>
+        </select>
+        <button type="button" id="read-files" data-job>Read all files</button>
+      </div>
+    </div>
+    <p class="muted" id="files-empty">Read the files to see them here. Nothing on the Neo changes.</p>
+    <div class="actions" id="files-actions" hidden>
+      <button type="button" id="download-all">Download all as one text</button>
+    </div>
+    <ol class="neo-files" id="files"></ol>
+    <h3>Replace a file</h3>
+    <div class="row">
+      <div>
+        <strong>Write a text file to the Neo</strong>
+        <p class="muted">A UTF-8 text file replaces the chosen file. Å, ä, ö and the other Latin letters keep
+          their form whatever your computer's keyboard layout is.</p>
+      </div>
+      <div class="inline">
+        <select id="write-index" aria-label="File">
+          <option value="1">File 1</option><option value="2">File 2</option><option value="3">File 3</option>
+          <option value="4">File 4</option><option value="5">File 5</option><option value="6">File 6</option>
+          <option value="7">File 7</option><option value="8">File 8</option>
+        </select>
+        <label class="button" data-job>Choose…<input id="write-file" type="file" accept=".txt,text/plain" hidden></label>
+      </div>
+    </div>
+    <div class="confirm" id="write-confirm" hidden>
+      <p id="write-question"></p>
+      <button type="button" class="danger" id="write-yes">Replace it</button>
+      <button type="button" id="write-no">Cancel</button>
+    </div>
+  </section>
+
+  <section class="card" id="applets-card" hidden>
+    <div class="card-head">
+      <h2>Applets</h2>
+      <button type="button" id="read-applets" data-job>Refresh</button>
+    </div>
+    <ul class="neo-applets" id="applets"></ul>
+    <h3>Install</h3>
+    <ul class="applets" id="bundled"></ul>
+    <label class="button wide" data-job>Install an .os3kapp file…<input id="applet-file" type="file" accept=".os3kapp,.OS3KApp" hidden></label>
+    <div class="confirm" id="install-confirm" hidden>
+      <p id="install-question"></p>
+      <button type="button" class="primary" id="install-yes">Install</button>
+      <button type="button" id="install-no">Cancel</button>
+    </div>
+    <p class="muted small">The Neo's own OS writes the applet into its flash, as with NEO Manager. Removing an
+      applet may delete its files. Removed applets keep their space until the applet area is rebuilt.</p>
+  </section>
+
+  <section class="card log-card">
+    <h3>Log</h3>
+    <ol class="log" id="log"></ol>
+  </section>
+</main>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="neo-usb.js"></script>
+<script src="matneo-webusb.js"></script>
+</body>
+</html>
