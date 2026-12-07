@@ -3,6 +3,7 @@
  * DragonBall VZ directly, in IrDA SIR mode like the OS, polling it on the OS's
  * idle messages, and puts the OS's register values back when it is left. */
 #include "../editor/keyboard_layout.h"
+#include "ir_remote.h"
 #include "received_text.h"
 
 #include <neo/applet.h>
@@ -19,6 +20,11 @@ NEO_APPLET(0xFF72, "IR Terminal", "Send and receive bytes over infrared", 0, 1);
 #define UTX2_DATA (*(volatile uint8_t *)0xFFFFF917)
 #define UMISC2 REG16(0xFFFFF918)
 #define NIPR2 REG16(0xFFFFF91A)
+/* Timer 2 (MC68VZ328UM chapter 12): read only, as a time base for remote mode. */
+#define TCTL2 REG16(0xFFFFF610)
+#define TPRER2 REG16(0xFFFFF612)
+#define TCMP2 REG16(0xFFFFF614)
+#define TCN2 REG16(0xFFFFF618)
 
 enum {
     /* USTCNT: UART, receiver and transmitter on, 8 data bits, no interrupts. */
@@ -60,6 +66,8 @@ static int hexView = 0;   /* show received bytes as hex */
 static int hexInput = 0;  /* line mode: the line is hex digits */
 static int raw = 0;       /* IrDA framing off (NRZ) */
 static int crlf = 1;      /* line mode: append CR LF */
+static int remote = 0;    /* Cmd-R: lines are NEC remote codes (docs/ir-hardware.md) */
+static char remoteMessage[24];
 static KeyboardLayout layout = LAYOUT_US;
 
 static char input[inputCapacity + 1];
@@ -174,6 +182,117 @@ static void sendLine(void) {
     inputLength = 0;
 }
 
+/* ---------------------------------------------------------- remote mode */
+
+/* Timer 2 as the time base for the spaces: the OS runs it on CLK32 (TCTL2
+ * $0099, TPRER2 0, TCMP2 $3FFF in OS 3.14), so TCN2 counts every 30.5 us; it
+ * is only read. 0 when it is set up differently (then the millisecond uptime
+ * is used, rounded up). */
+static uint32_t clock32Period(void) {
+    const uint16_t control = TCTL2;
+    if (!(control & 0x0001) || !(control & 0x0008) || (TPRER2 & 0xFF)) return 0;
+    return (control & 0x0100) ? 0x10000u : (uint32_t)TCMP2 + 1;
+}
+
+/* Sends marks and spaces: UART 2 in NRZ with TXPOL set (idle low = LED off,
+ * a 0 bit lights it) at 76762 baud, so $55 is a 38.4 kHz carrier; a space is
+ * the idle line, timed from the end of the mark's last lit bit. Everything is
+ * computed first: a software division on the 68000 takes tens of
+ * microseconds. Depends on the Neo's transceiver passing 13 us pulses
+ * (docs/ir-hardware.md). */
+static void sendRemote(const IrRemoteStep *steps, int count) {
+    static uint8_t bytes[400];
+    int first[irRemoteMaxSteps + 1];
+    uint32_t wait[irRemoteMaxSteps];
+    const uint32_t period = clock32Period();
+    int total = 0;
+    for (int s = 0; s < count; ++s) {
+        const uint32_t bits = irRemoteMarkBits(steps[s].markMicros);
+        first[s] = total;
+        total += irRemoteMarkBytes(bits, bytes + total, (int)sizeof bytes - total);
+        /* The last byte's unlit bits after the mark are already part of the space. */
+        const uint32_t tail = irRemoteTailBits(bits) * 1000000u / irRemoteBaud;
+        const uint32_t micros = steps[s].spaceMicros > tail ? steps[s].spaceMicros - tail : 0;
+        wait[s] = period ? (micros * 128 + 1953) / 3906 /* x 32768 / 1e6 */ : (micros + 999) / 1000;
+    }
+    first[count] = total;
+
+    uartWaitSent();
+    USTCNT2 = 0;
+    UBAUD2 = irRemoteUbaud;
+    NIPR2 = niprValue;
+    UMISC2 = (uint16_t)((savedUmisc & ~(umiscRts | umiscTxPolarity | umiscIrda | umiscRxPolarity)) | umiscRtsControl |
+                        umiscTxPolarity);
+    USTCNT2 = 0xA100; /* UART and transmitter on, receiver off */
+    for (int s = 0; s < count; ++s) {
+        for (int i = first[s]; i < first[s + 1]; ++i) {
+            while (!(UTX2 & utxAvailable)) {
+            }
+            UTX2_DATA = bytes[i];
+        }
+        if (!steps[s].spaceMicros) break;
+        while (!(UTX2 & utxFifoEmpty) || (UTX2 & utxBusy)) {
+        }
+        if (period) {
+            const uint32_t start = TCN2;
+            for (;;) {
+                const uint32_t now = TCN2;
+                if ((now >= start ? now - start : now + period - start) >= wait[s]) break;
+            }
+        }
+        else {
+            const uint32_t start = GetUptimeMilliseconds();
+            while (GetUptimeMilliseconds() - start < wait[s]) {
+            }
+        }
+    }
+    while (!(UTX2 & utxFifoEmpty) || (UTX2 & utxBusy)) {
+    }
+    uartSetup();
+}
+
+static void putHex(char *text, uint32_t value, int digits) {
+    static const char hex[] = "0123456789ABCDEF";
+    for (int i = digits - 1; i >= 0; --i) *text++ = hex[(value >> (4 * i)) & 15];
+}
+
+/* "AA CC" (address, command), "AAAA CC" (extended address) or empty (the
+ * repeat code). */
+static void sendRemoteLine(void) {
+    uint32_t value = 0;
+    int digits = 0;
+    for (int i = 0; i < inputLength; ++i) {
+        const int digit = hexDigit(input[i]);
+        if (digit < 0) continue;
+        value = value << 4 | (uint32_t)digit;
+        ++digits;
+    }
+    IrRemoteStep steps[irRemoteMaxSteps];
+    if (digits == 0) {
+        sendRemote(steps, irRemoteNecRepeat(steps));
+        message = "sent NEC repeat";
+    }
+    else if (digits == 4 || digits == 6) {
+        const uint16_t address = (uint16_t)(value >> 8);
+        const uint8_t command = (uint8_t)value;
+        sendRemote(steps, irRemoteNecFrame(address, digits == 6, command, steps));
+        char *text = remoteMessage;
+        const char prefix[] = "sent NEC ";
+        for (const char *c = prefix; *c; ++c) *text++ = *c;
+        putHex(text, address, digits == 6 ? 4 : 2);
+        text += digits == 6 ? 4 : 2;
+        *text++ = ' ';
+        putHex(text, command, 2);
+        text[2] = 0;
+        message = remoteMessage;
+    }
+    else {
+        message = "type AA CC, AAAA CC or nothing";
+        return;
+    }
+    inputLength = 0;
+}
+
 /* --------------------------------------------------------------- screen */
 
 static int append(char *line, int at, const char *text) {
@@ -228,7 +347,7 @@ static void drawReceived(void) {
 /* Row 3: "> " and the end of the input line. */
 static void drawInput(int *cursorColumn) {
     char line[columns + 1];
-    int at = append(line, 0, hexInput ? "x>" : ">");
+    int at = append(line, 0, remote ? "nec>" : hexInput ? "x>" : ">");
     line[at++] = ' ';
     const int room = columns - at - 1;
     const int start = inputLength > room ? inputLength - room : 0;
@@ -239,8 +358,8 @@ static void drawInput(int *cursorColumn) {
 
 static void drawStatus(void) {
     char line[columns + 1];
-    int at = append(line, 0, rates[rate].name);
-    at = append(line, at, raw ? " raw " : " IrDA ");
+    int at = append(line, 0, remote ? "NEC 38k" : rates[rate].name);
+    at = append(line, at, remote ? " " : raw ? " raw " : " IrDA ");
     at = append(line, at, keyMode ? "keys " : "line ");
     at = append(line, at, layoutName(layout));
     at = append(line, at, " ");
@@ -311,7 +430,7 @@ static void pollWhileIdle(void) {
 /* --------------------------------------------------------------- keys */
 
 /* Cmd combinations; the letters by their logical key codes. */
-enum { keyB = 0x4E, keyH = 0x11, keyI = 0x1C, keyL = 0x13, keyM = 0x46, keyN = 0x4F, keyX = 0x42, keyK = 0x12 };
+enum { keyB = 0x4E, keyH = 0x11, keyI = 0x1C, keyL = 0x13, keyM = 0x46, keyN = 0x4F, keyX = 0x42, keyK = 0x12, keyR = 0x23 };
 
 static uint32_t handleKey(uint16_t event) {
     if (event & NEO_MOD_KEY_UP) return NEO_REPLY_NONE;
@@ -344,6 +463,11 @@ static uint32_t handleKey(uint16_t event) {
         case keyL:
             layout = (KeyboardLayout)((layout + 1) % LAYOUT_COUNT);
             break;
+        case keyR:
+            remote = !remote;
+            inputLength = 0;
+            message = remote ? "AA CC Enter; empty Enter: repeat" : 0;
+            break;
         case keyK: /* clear the received bytes */
             receivedCount = 0;
             break;
@@ -355,11 +479,14 @@ static uint32_t handleKey(uint16_t event) {
     }
     if (key == NEO_KEY_ESC) return NEO_REPLY_LEAVE;
     if (key == NEO_KEY_BACKSPACE) {
-        if (keyMode) queueByte(0x08);
+        if (keyMode && !remote) queueByte(0x08);
         else if (inputLength) --inputLength;
     }
     else if (key == NEO_KEY_ENTER) {
-        if (keyMode) {
+        if (remote) {
+            sendRemoteLine();
+        }
+        else if (keyMode) {
             queueByte('\r');
             if (crlf) queueByte('\n');
         }
@@ -370,7 +497,7 @@ static uint32_t handleKey(uint16_t event) {
     else {
         const uint8_t c = layoutCharacter(layout, event);
         if (!c) return NEO_REPLY_NONE;
-        if (keyMode) queueByte(c); /* hex input applies to line mode */
+        if (keyMode && !remote) queueByte(c); /* hex input applies to line mode */
         else if (inputLength < inputCapacity) input[inputLength++] = (char)c;
     }
     uartPoll();

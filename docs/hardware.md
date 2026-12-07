@@ -375,6 +375,9 @@ Key encoding used by firmware tables: `scan byte = (column << 4) | row`.
     - set **IRDAEN** (bit 5): IrDA pulse mode instead of NRZ
     - set **RXPOL** (bit 3): received data inverted
     - clear TXPOL (bit 2)
+- The transceiver part is unknown; what that means for other uses of the port (IrDA SIR
+  to an ESP32 or MCP2122, a 38 kHz TV-remote carrier from the UART) is in
+  [ir-hardware.md](ir-hardware.md).
 - The firmware contains a full IrDA stack: IrLAP/IrLMP/IAS, TinyTP, IrCOMM and IrLPT, with
   syscalls `0xA288..0xA2B0` (betawise `os3k_irda.h`).
 - The Beamer applet (ID `0xA006`) uses it to beam files to another Neo or a computer.

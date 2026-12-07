@@ -28,6 +28,7 @@ hej                                   <- received bytes (rows 1-2), newest last
 | Cmd-N | lines end with CR LF / with nothing |
 | Cmd-L | keyboard layout US / Swedish (as in [matneo Edit](editor.md)) |
 | Cmd-K | clear the received bytes |
+| Cmd-R | remote mode: the line is an NEC TV-remote code, `AA CC` or `AAAA CC` in hex; Enter sends it, an empty line the repeat code (38.4 kHz carrier from the UART; untested on hardware, see [ir-hardware.md](ir-hardware.md)) |
 | Esc | leave (the UART gets the OS's settings back) |
 
 In the text view a CR, an LF or a CR LF starts a new row; other control
@@ -116,6 +117,8 @@ Consequences:
 |---|---|
 | `irterm` (host, `test/irterm_test.cpp`) | the text view (`received_text.c`): CR, LF, CR LF, dots, wrapping, the ring after it wraps |
 | `applet_irterm` | two Neos (`matneo-check --ir-peer`) open IR Terminal; A types "hej" and Enter at 9600 baud; B shows "hej" (`irterm-send.png`, `irterm-receive.png`) |
+| `consumer_ir` (host) | the NEC encoder (`ir_remote.c`) through `src/consumer_ir.*`'s decoder |
+| `applet_irterm_remote` | Cmd-R, `04 08` Enter, Enter: `matneo-check --ir-nec` decodes the UART 2 byte timeline as "NEC address 04 command 08" and "NEC repeat", carrier 38.4 kHz |
 | `applet_irterm_hex` | both switch to 115200 baud; A sends the hex line `c0ffee`; B shows `C0 FF EE` in hex view (`irterm-hex-send.png`, `irterm-hex-receive.png`) |
 
 Checked by hand: a 73-byte line (longer than the FIFO) arrives complete at

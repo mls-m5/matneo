@@ -27,6 +27,7 @@ add_library(matneo_core STATIC
     src/flash.cpp
     src/inflate.cpp
     src/ir_link.cpp
+    src/consumer_ir.cpp
     src/isp1763.cpp
     src/keymap.cpp
     src/lcd.cpp
@@ -46,7 +47,7 @@ endif()
 
 # The editor applet's portable core, built for the host to test it.
 add_library(matneo_editor_host STATIC applets/editor/editor_core.c applets/editor/keyboard_layout.c
-    applets/irterm/received_text.c)
+    applets/irterm/received_text.c applets/irterm/ir_remote.c)
 target_include_directories(matneo_editor_host PUBLIC applets/editor)
 
 if(BUILD_TESTING AND NOT EMSCRIPTEN)
@@ -81,6 +82,11 @@ if(BUILD_TESTING AND NOT EMSCRIPTEN)
     target_link_libraries(irterm_test PRIVATE matneo_editor_host matneo_test_main)
     target_compile_features(irterm_test PRIVATE cxx_std_20)
     add_test(NAME irterm COMMAND irterm_test)
+    # NEC frames: the applet's byte encoding (applets/irterm/ir_remote.c) through the decoder.
+    add_executable(consumer_ir_test test/consumer_ir_test.cpp)
+    target_link_libraries(consumer_ir_test PRIVATE matneo_core matneo_editor_host matneo_test_main)
+    target_compile_features(consumer_ir_test PRIVATE cxx_std_20)
+    add_test(NAME consumer_ir COMMAND consumer_ir_test)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
@@ -279,7 +285,8 @@ if(NOT EMSCRIPTEN)
     matneo_add_applet(hello examples/hello/hello.c)
     matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
         applets/editor/keyboard_layout.c)
-    matneo_add_applet(irterm applets/irterm/irterm.c applets/irterm/received_text.c applets/editor/keyboard_layout.c)
+    matneo_add_applet(irterm applets/irterm/irterm.c applets/irterm/received_text.c applets/irterm/ir_remote.c
+        applets/editor/keyboard_layout.c)
     matneo_add_applet(bounce examples/bounce/bounce.c)
     matneo_add_applet(sdk_check test/applets/sdk_check.c)
     matneo_add_applet(editor_bench test/applets/editor_bench.c applets/editor/editor_core.c)
@@ -476,6 +483,14 @@ if(NOT EMSCRIPTEN)
         set_tests_properties(applet_editor_send_swedish applet_editor_send_us PROPERTIES SKIP_RETURN_CODE 77)
         # IR Terminal (docs/ir-terminal.md) on two Neos facing each other
         # (--ir-peer); both open it from the applet menu.
+        # Remote mode (docs/ir-hardware.md): Cmd-R, "04 08" Enter, then Enter for the repeat code;
+        # --ir-nec decodes the UART 2 byte timeline back into NEC frames.
+        add_test(NAME applet_irterm_remote COMMAND matneo-check --seconds 22
+            --applet "${CMAKE_CURRENT_BINARY_DIR}/irterm.os3kapp" --press 2:Y --press 3:Enter --press 13:Applets
+            --press 14:Down --press 14.4:Down --press 14.8:Down --press 15.2:Down --press 15.6:Down --press 16.4:Enter
+            --hold 17.5:0.3:Command --press 17.6:R --type "18.2:04 08" --press 20:Enter --press 21:Enter --ir-nec)
+        set_tests_properties(applet_irterm_remote PROPERTIES SKIP_RETURN_CODE 77
+            PASS_REGULAR_EXPRESSION "ir: carrier 38\\.4 kHz\nir: NEC address 04 command 08\nir: NEC repeat")
         set(open_irterm --ir-peer --applet "${CMAKE_CURRENT_BINARY_DIR}/irterm.os3kapp"
             --press 2:Y --press 3:Enter --press 13:Applets --press 14:Down --press 14.4:Down
             --press 14.8:Down --press 15.2:Down --press 15.6:Down --press 16.4:Enter

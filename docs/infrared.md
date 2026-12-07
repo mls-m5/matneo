@@ -66,6 +66,7 @@ Source: MC68VZ328UM chapter 14.
 | `--peer-screen FILE.png` | writes B's LCD at the end |
 | `--peer-expect-screen FILE.png` | fails unless B's LCD matches |
 | `--ir-log` | prints every byte: `ir A>B C0`, `lost` when it was not received |
+| `--ir-nec` | (one Neo) records UART 2's bytes with their times and decodes them as TV-remote NEC frames ([ir-hardware.md](ir-hardware.md)) |
 | `--expect-ram TEXT`, `--peer-expect-ram TEXT` | fail unless the text is in A's / B's RAM |
 
 The test `ir_beam` (CMakeLists.txt) is this key script:

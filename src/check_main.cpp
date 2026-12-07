@@ -22,6 +22,8 @@
 // --battery MV   battery voltage in millivolts (default 4500); --battery-at T:MV changes it at T
 // --applet   FILE.os3kapp adds a SmartApplet to the flash image; may be repeated
 // --extra-fonts  adds the font applets from the backup's extra-fonts/ (docs/swedish.md)
+// --ir-nec   records what UART 2 sends (instead of printing each byte) and prints the
+//            NEC remote frames it forms (IR Terminal's remote mode, docs/ir-hardware.md)
 // --flash-patch ADDR:HEX  overwrites flash bytes at ADDR (hex) after loading, e.g.
 //            44F0DE:00000000 empties OS 3.14's RasterOp slot as in Neo OS 3.01 (docs/real-neo.md)
 // --port     T:PORT:VALUE sets the input level of port PORT (A..M) to VALUE (hex) at T s
@@ -40,6 +42,7 @@
 // --peer-expect-screen FILE.png  exit 1 unless B's LCD at the end equals this PNG
 // --expect-ram TEXT / --peer-expect-ram TEXT  exit 1 unless the text is in A's / B's RAM
 
+#include "consumer_ir.h"
 #include "debug_trace.h"
 #include "emulator_session.h"
 #include "firmware.h"
@@ -135,6 +138,8 @@ int main(int argc, char **argv) {
     std::string expectPath;
     std::vector<std::string> appletPaths;
     bool extraFonts = false;
+    bool irNec = false;
+    std::vector<IrUartByte> irBytes;
     std::vector<std::pair<uint32_t, std::vector<uint8_t>>> flashPatches;
     struct KeyEvent {
         double time;
@@ -222,6 +227,7 @@ int main(int argc, char **argv) {
         else if (arg == "--expect-screen" && hasValue) expectPath = argv[++i];
         else if (arg == "--applet" && hasValue) appletPaths.push_back(argv[++i]);
         else if (arg == "--extra-fonts") extraFonts = true;
+        else if (arg == "--ir-nec") irNec = true;
         else if (arg == "--flash-patch" && hasValue) {
             const std::string value = argv[++i];
             const auto colon = value.find(':');
@@ -440,6 +446,16 @@ int main(int argc, char **argv) {
     bool stoppedAtBreak = false;
 
     double now = 0; // emulated seconds (the system clock changes during boot)
+    if (irNec && !peer) {
+        session.onInfrared = [&](uint8_t value) {
+            const auto &db = machine.dragonBall();
+            const double bit = static_cast<double>(db.uartCharacterCycles(1)) / 10 / db.systemClock();
+            const uint8_t misc = db.peek8(dragonball::UMISC2 + 1);
+            const bool irda = misc & 0x20;
+            const bool inverted = misc & 0x04;
+            irBytes.push_back({now, value, bit, irda ? !inverted : inverted});
+        };
+    }
     bool usbActive = false; // a USB action runs (its own step loop)
     std::vector<uint64_t> pcBlocks(1 << 16); // instructions per 256-byte block of the 24-bit address space
     double peerNow = 0;
@@ -690,6 +706,15 @@ int main(int argc, char **argv) {
         if (!stepAll()) break;
     }
 
+    if (irNec) {
+        const auto marks = irMarks(irBytes);
+        std::printf("ir: %zu bytes, %zu marks\n", irBytes.size(), marks.size());
+        if (!marks.empty() && marks.front().pulses > 1) {
+            const double period = (marks.front().end - marks.front().start) / marks.front().pulses;
+            std::printf("ir: carrier %.1f kHz\n", 1e-3 / period);
+        }
+        for (const auto &frame : decodeNec(marks)) std::printf("ir: %s\n", describe(frame).c_str());
+    }
     if (machine.poweredOff()) std::printf("the Neo is off\n");
     std::printf("lcd: display %s, contrast (electronic volume) %d\n",
                 session.lcd().controller(Lcd::Left).displayOn() ? "on" : "off",
