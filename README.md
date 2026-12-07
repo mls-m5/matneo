@@ -23,6 +23,10 @@ The programs (`matneo`, `matneo-check`, `matneo-usb`...) and our applets end up 
 the web site in `build-web/` (`cmake --preset web`); everything else goes to `.tmp/`.
 See [docs/building.md](docs/building.md).
 
+Debian/Ubuntu packages (`matneo-usb` for a real Neo, `matneo` for the emulator):
+`cmake --build --preset native --target debs`, then `sudo apt install ./build/packages/matneo-usb_*.deb`.
+See [docs/packaging.md](docs/packaging.md).
+
 SDL2 is needed for the window (`libsdl2-dev`); `-DMATNEO_BUILD_GUI=OFF` builds without it.
 Tests that need the firmware dumps, the 68000 SingleStepTests or the m68k
 toolchain are skipped when those are missing. CI (`.github/workflows/ci.yml`)

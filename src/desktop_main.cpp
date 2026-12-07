@@ -132,6 +132,8 @@ void usage() {
   --dump DIR      backup directory with the firmware (default: )" MATNEO_DUMP_DIR R"()
   --firmware DIR  directory with smallos3kneorom.os3kos, os3kneorom.os3kos and
                   any *.os3kapp applets (instead of --dump)
+                  (default when the --dump directory is missing:
+                  ~/.local/share/matneo/firmware, if it exists)
   --state FILE    RAM and flash state (default: ~/.local/share/matneo/neo.state)
   --no-state      do not load or save a state file
   --fresh         start from the firmware files, ignore the state file
@@ -172,17 +174,35 @@ Host keys (never sent to the Neo):
                stderr);
 }
 
+// ~/.local/share/matneo (or $XDG_DATA_HOME/matneo); empty when there is no home.
+std::filesystem::path userDataDir() {
+    if (const char *data = std::getenv("XDG_DATA_HOME"); data && *data) return std::filesystem::path{data} / "matneo";
+    if (const char *home = std::getenv("HOME"); home && *home) {
+        return std::filesystem::path{home} / ".local" / "share" / "matneo";
+    }
+    return {};
+}
+
 std::filesystem::path defaultStatePath() {
 #ifdef __EMSCRIPTEN__
     return "/neo/neo.state";
 #endif
-    if (const char *data = std::getenv("XDG_DATA_HOME"); data && *data) {
-        return std::filesystem::path{data} / "matneo" / "neo.state";
-    }
-    if (const char *home = std::getenv("HOME"); home && *home) {
-        return std::filesystem::path{home} / ".local" / "share" / "matneo" / "neo.state";
-    }
-    return "neo.state";
+    const auto data = userDataDir();
+    return data.empty() ? std::filesystem::path{"neo.state"} : data / "neo.state";
+}
+
+// Where an installed matneo keeps the user's firmware (a --firmware directory).
+std::filesystem::path defaultFirmwareDir() {
+    const auto data = userDataDir();
+    return data.empty() ? std::filesystem::path{} : data / "firmware";
+}
+
+// Our applets next to an installed program: BIN/../share/matneo/applets (docs/packaging.md).
+std::filesystem::path installedAppletDir() {
+    std::error_code error;
+    const auto exe = std::filesystem::read_symlink("/proc/self/exe", error);
+    if (error) return {};
+    return exe.parent_path().parent_path() / "share" / "matneo" / "applets";
 }
 
 std::optional<Options> parseOptions(int argc, char **argv) {
@@ -254,6 +274,15 @@ std::optional<Options> parseOptions(int argc, char **argv) {
         }
     }
     if (options.statePath.empty()) options.statePath = defaultStatePath();
+#ifndef __EMSCRIPTEN__
+    // Installed (the build's dump directory is not there): the user's firmware folder.
+    std::error_code error;
+    if (options.firmwareDir.empty() && options.dumpDir == MATNEO_DUMP_DIR &&
+        !std::filesystem::exists(options.dumpDir, error)) {
+        const auto firmware = defaultFirmwareDir();
+        if (!firmware.empty() && std::filesystem::is_directory(firmware, error)) options.firmwareDir = firmware.string();
+    }
+#endif
     return options;
 }
 
@@ -933,7 +962,15 @@ private:
                 image = _options.firmwareDir.empty() ? FlashImage::fromBackup(_options.dumpDir)
                                                      : flashFromDirectory(_options.firmwareDir);
             } catch (const std::exception &e) {
-                throw FirmwareMissing(std::string{"cannot load the firmware: "} + e.what());
+                std::string hint;
+#ifndef __EMSCRIPTEN__
+                const auto folder = defaultFirmwareDir();
+                hint = "\n\nThe firmware is not part of matneo. Copy smallos3kneorom.os3kos, os3kneorom.os3kos and "
+                       "the .os3kapp applets (AlphaWord Plus at least) from NEO Manager into " +
+                       (folder.empty() ? std::string{"a folder"} : folder.string()) +
+                       ", or start matneo with --firmware DIR (a folder with these files) or --dump DIR.";
+#endif
+                throw FirmwareMissing(std::string{"cannot load the firmware: "} + e.what() + hint);
             }
             _session.loadFlash(image.data());
             std::fprintf(stderr, "matneo: firmware loaded from %s (%zu applets)\n", source.c_str(),
@@ -976,7 +1013,17 @@ private:
         std::vector<std::string> paths = _options.applets;
 #ifdef MATNEO_OWN_APPLETS
         if (_options.ownApplets) {
-            for (const char *path : {MATNEO_OWN_APPLETS}) paths.emplace_back(path);
+            // The build's copies, or the installed ones (BIN/../share/matneo/applets).
+            for (const char *path : {MATNEO_OWN_APPLETS}) {
+                std::error_code error;
+                if (std::filesystem::exists(path, error)) {
+                    paths.emplace_back(path);
+                    continue;
+                }
+                const auto dir = installedAppletDir();
+                const auto installed = dir / std::filesystem::path{path}.filename();
+                if (!dir.empty() && std::filesystem::exists(installed, error)) paths.push_back(installed.string());
+            }
         }
 #endif
         if (_options.extraFonts) {
@@ -1461,6 +1508,8 @@ int main(int argc, char **argv) {
         }
     } catch (const FirmwareMissing &e) {
         std::fprintf(stderr, "matneo: %s\n", e.what());
+        // Started from the desktop menu there is no terminal to read this in.
+        if (options->frames < 0) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "matneo", e.what(), nullptr);
         return 77;
     } catch (const std::exception &e) {
         std::fprintf(stderr, "matneo: %s\n", e.what());

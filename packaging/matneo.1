@@ -1,0 +1,46 @@
+.TH MATNEO 1 "2026-12-07" "matneo @MATNEO_VERSION@" "User Commands"
+.SH NAME
+matneo \- AlphaSmart Neo emulator
+.SH SYNOPSIS
+.B matneo
+.RB [ \-\-firmware
+.IR DIR " | "
+.B \-\-dump
+.IR DIR ]
+.RB [ \-\-state
+.IR FILE ]
+.RB [ \-\-fresh ]
+.RB [ \-\-scale
+.IR N ]
+.SH DESCRIPTION
+.B matneo
+emulates the AlphaSmart Neo, a laptop keyboard with a small LCD (DragonBall VZ,
+68000). It runs the Neo's own firmware, which is not part of matneo: copy
+.IR smallos3kneorom.os3kos ,
+.I os3kneorom.os3kos
+and the
+.I .os3kapp
+applets (AlphaWord Plus at least) from NEO Manager into
+.I ~/.local/share/matneo/firmware
+or give their folder with
+.BR \-\-firmware .
+.PP
+The Neo's RAM and flash are kept in
+.IR ~/.local/share/matneo/neo.state .
+Our own applets (matneo Edit, IR Terminal) are installed from
+.IR /usr/share/matneo/applets .
+.PP
+Keys go to the Neo by position. Ctrl+Shift+R resets, Ctrl+Shift+S saves a
+screenshot, Ctrl+Shift+U plugs the emulated USB cable in or out, Ctrl+Shift+E
+exports the files, Ctrl+Shift+Q quits.
+.B matneo \-\-help
+lists all options.
+.PP
+.B matneo-check
+runs the emulator without a window (scripts, screenshots, traces) and
+.B matneo-dis
+disassembles 68000 code; both print their options when started without any.
+.SH SEE ALSO
+.BR matneo-usb (1)
+.SH AUTHOR
+Mattias Lasersk\(:old <mattias.l.sk@gmail.com>. GPL-3.0-or-later.

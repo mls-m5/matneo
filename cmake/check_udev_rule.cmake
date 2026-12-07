@@ -1,0 +1,17 @@
+# The packaged udev rule (packaging/50-alphasmart.rules) must be the one
+# tools/install_udev_rule.sh writes. -DRULES=file -DSCRIPT=file
+file(STRINGS "${RULES}" rules)
+file(READ "${SCRIPT}" script)
+foreach(line IN LISTS rules)
+    string(FIND "${script}" "${line}" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "${SCRIPT} does not write: ${line}")
+    endif()
+endforeach()
+string(REGEX MATCHALL "SUBSYSTEMS==[^\n']*" script_rules "${script}")
+list(LENGTH rules count)
+list(LENGTH script_rules script_count)
+if(NOT count EQUAL script_count)
+    message(FATAL_ERROR "${RULES} has ${count} rules, ${SCRIPT} ${script_count}")
+endif()
+message(STATUS "udev rule: ${count} lines, the same in both")

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(matneo LANGUAGES C CXX)
+project(matneo VERSION 0.1.0 LANGUAGES C CXX)
 
 # A plain `cmake --preset native` (or `cmake -S . -B build`) gives a fast build: Release unless a build type
 # is chosen (single-config generators).
@@ -666,4 +666,9 @@ if(NOT EMSCRIPTEN)
             set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${MATNEO_OUTPUT_DIR}")
         endif()
     endforeach()
+endif()
+
+# Debian packages (docs/packaging.md): `cmake --build --preset native --target debs`.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)
+    include(cmake/packaging.cmake)
 endif()
