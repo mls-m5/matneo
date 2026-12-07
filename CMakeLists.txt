@@ -233,11 +233,11 @@ if(EMSCRIPTEN)
         -sINVOKE_RUN=0
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=1MB
-        -sEXPORTED_FUNCTIONS=_main,_matneo_save,_matneo_key,_matneo_command,_matneo_import,_matneo_install,_matneo_status,_matneo_ir_enable,_matneo_ir_receive
-        -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString
+        -sEXPORTED_FUNCTIONS=_main,_matneo_save,_matneo_key,_matneo_command,_matneo_import,_matneo_install,_matneo_status,_matneo_applets,_matneo_ir_enable,_matneo_ir_receive
+        -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString,ccall
     )
     set_target_properties(matneo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${site_dir}" SUFFIX ".js")
-    foreach(asset IN ITEMS index.html app.js infrared.js)
+    foreach(asset IN ITEMS index.html style.css app.js keyboard.js infrared.js)
         configure_file("web/${asset}" "${site_dir}/${asset}" COPYONLY)
     endforeach()
 

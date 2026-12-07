@@ -4,38 +4,184 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>matneo</title>
-<style>
-  body { margin: 0; background: #2b2f29; color: #e4e8dc; font: 15px/1.4 system-ui, sans-serif; }
-  main { max-width: 900px; margin: 0 auto; padding: 16px; }
-  h1 { font-size: 20px; margin: 0 0 12px; }
-  canvas { display: block; width: 100%; max-width: 840px; height: auto; image-rendering: pixelated;
-           background: #b4bea0; outline: none; }
-  #setup { border: 2px dashed #8a9480; padding: 16px; margin-bottom: 12px; }
-  #setup.drag { border-color: #e4e8dc; }
-  #status { min-height: 1.4em; margin: 8px 0; color: #c8d0bc; }
-  ul { padding-left: 20px; margin: 6px 0; }
-  code { background: #3a4036; padding: 0 4px; }
-  button { font: inherit; }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
-<body>
-<main>
-  <h1>matneo – AlphaSmart Neo emulator</h1>
-  <section id="setup" hidden>
-    <p>matneo needs the Neo firmware from NEO Manager (it is not included here). Choose or drop:</p>
-    <ul>
-      <li><code>smallos3kneorom.os3kos</code> and <code>os3kneorom.os3kos</code> (required)</li>
-      <li>any <code>.os3kapp</code> applets, e.g. AlphaWord Plus and the fonts</li>
-    </ul>
-    <p><input id="files" type="file" multiple accept=".os3kos,.os3kapp,.OS3KApp"></p>
-    <p>The files stay in this browser (IndexedDB) and are never uploaded.</p>
+<body data-state="loading">
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <span class="name">matneo</span>
+    <span class="tagline">AlphaSmart Neo 2 emulator</span>
+  </div>
+  <div class="pills" aria-live="polite">
+    <span class="pill" id="pill-power" title="Power"><i></i><b>Off</b></span>
+    <span class="pill" id="pill-usb" title="USB cable"><i></i><b>USB</b></span>
+    <span class="pill" id="pill-ir" title="Infrared between tabs" hidden><i></i><b>IR</b></span>
+    <span class="pill" id="pill-printer" title="Virtual USB printer" hidden><i></i><b>Printer</b></span>
+    <span class="pill" id="pill-speed" title="Emulation speed"><b>–</b></span>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="stage">
+    <div class="device" id="device">
+      <div class="device-top">
+        <button class="power-button" id="power" type="button" title="On/off key (Ctrl+Shift+P)" aria-label="On/off">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M6.3 6.8a8 8 0 1 0 11.4 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        </button>
+        <div class="bezel">
+          <div class="lcd" id="lcd">
+            <canvas id="canvas" width="264" height="65" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+            <div class="lcd-grid" aria-hidden="true"></div>
+            <div class="lcd-busy" id="busy" hidden><span class="spinner"></span><span id="busy-text">USB transfer…</span></div>
+          </div>
+          <div class="bezel-label">matneo</div>
+        </div>
+        <div class="led" id="led" title="Power"></div>
+      </div>
+      <div class="keyboard" id="keyboard"></div>
+    </div>
+
+    <section class="setup" id="setup" hidden>
+      <h2>Load the Neo firmware</h2>
+      <p>matneo runs the real Neo operating system. It is not included here: take the files from
+        NEO Manager (or from a Neo you own).</p>
+      <label class="drop" id="drop">
+        <input id="firmware-files" type="file" multiple accept=".os3kos,.os3kapp,.OS3KApp">
+        <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span><strong>Choose files</strong> or drop them here</span>
+        <small><code>smallos3kneorom.os3kos</code> and <code>os3kneorom.os3kos</code> are required;
+          <code>.os3kapp</code> applets such as AlphaWord Plus and the fonts are optional.</small>
+      </label>
+      <ul class="found" id="found"></ul>
+      <p class="hint">The files stay in this browser (IndexedDB). Nothing is uploaded.</p>
+    </section>
   </section>
-  <canvas id="canvas" width="840" height="243" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
-  <div id="status">Loading…</div>
-  <p>Type on your keyboard. Ctrl+Shift+R reset, Ctrl+Shift+S screenshot, Ctrl+Shift+F fullscreen,
-     Ctrl+Shift+Q save, Ctrl+Shift+U USB cable (Send text is downloaded), Ctrl+Shift+E export all files. First start: answer the battery question with Y, then Enter.
-     <button id="forget" type="button">Forget firmware and state</button></p>
+
+  <aside class="panel">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="device" aria-selected="true">Device</button>
+      <button role="tab" data-tab="usb">Ports</button>
+      <button role="tab" data-tab="applets">Applets</button>
+      <button role="tab" data-tab="output">Output <span class="badge" id="output-badge" hidden>0</span></button>
+      <button role="tab" data-tab="settings">Settings</button>
+    </nav>
+
+    <div class="tab" data-tab="device">
+      <div class="buttons">
+        <button type="button" data-command="P"><span>Power</span><kbd>Ctrl⇧P</kbd></button>
+        <button type="button" data-command="R"><span>Reset</span><kbd>Ctrl⇧R</kbd></button>
+        <button type="button" data-command="S"><span>Screenshot</span><kbd>Ctrl⇧S</kbd></button>
+        <button type="button" id="fullscreen"><span>Fullscreen</span><kbd>Ctrl⇧F</kbd></button>
+        <button type="button" data-command="Q"><span>Save now</span><kbd>Ctrl⇧Q</kbd></button>
+      </div>
+      <h3>Getting started</h3>
+      <ul class="tips">
+        <li>Type on your own keyboard: keys go to the Neo by <em>position</em>, whatever your PC layout.</li>
+        <li>First start: the Neo asks about the battery. Press <kbd>Y</kbd>, then <kbd>Enter</kbd>.</li>
+        <li><kbd>F1</kbd>–<kbd>F8</kbd> are the file keys. <kbd>Pause</kbd> is <em>Applets</em>, <kbd>Insert</kbd> is <em>Send</em>.</li>
+        <li>Everything is saved in this browser every 10 seconds and when you leave the page.</li>
+      </ul>
+    </div>
+
+    <div class="tab" data-tab="usb" hidden>
+      <div class="row">
+        <div>
+          <strong>USB cable</strong>
+          <p class="muted">Plugged in, the Neo is a keyboard: press <em>Send</em> on it and the text appears under Output.</p>
+        </div>
+        <button type="button" class="switch" id="usb-switch" role="switch" aria-checked="false" title="Ctrl+Shift+U"><span></span></button>
+      </div>
+      <div class="row">
+        <div>
+          <strong>Export all files</strong>
+          <p class="muted">Reads every AlphaWord and matneo Edit file over USB, as NEO Manager does.</p>
+        </div>
+        <button type="button" data-command="E" data-usb>Export</button>
+      </div>
+      <div class="row">
+        <div>
+          <strong>Import a text file</strong>
+          <p class="muted">A UTF-8 text file replaces an AlphaWord file.</p>
+        </div>
+        <div class="inline">
+          <select id="import-slot" aria-label="AlphaWord file">
+            <option value="1">File 1</option><option value="2">File 2</option><option value="3">File 3</option>
+            <option value="4">File 4</option><option value="5">File 5</option><option value="6">File 6</option>
+            <option value="7">File 7</option><option value="8">File 8</option>
+          </select>
+          <label class="button" data-usb>Choose…<input id="import-file" type="file" accept=".txt,text/plain" hidden></label>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <strong>Printer</strong>
+          <p class="muted">A virtual USB printer on the Neo's USB-A port. Press <em>Print</em> (<kbd>F9</kbd>) on the Neo.</p>
+        </div>
+        <button type="button" class="switch" id="printer-switch" role="switch" aria-checked="false" title="Ctrl+Shift+L"><span></span></button>
+      </div>
+      <div class="row">
+        <div>
+          <strong>Infrared</strong>
+          <p class="muted">Beams between this page open in two tabs or windows, like two Neos facing each other
+            (Beamer, IR Terminal).</p>
+        </div>
+        <button type="button" class="switch" id="ir-switch" role="switch" aria-checked="false"><span></span></button>
+      </div>
+      <p class="muted small">USB transfers need the Neo switched on and in an applet that allows USB, such as AlphaWord.
+        The page pauses for a moment while one runs.</p>
+    </div>
+
+    <div class="tab" data-tab="applets" hidden>
+      <p class="muted">SmartApplets are installed over the emulated USB cable, as NEO Manager does. Then open them with
+        <em>Applets</em> (<kbd>Pause</kbd>).</p>
+      <ul class="applets" id="applet-list"><li class="muted">No bundled applets in this build.</li></ul>
+      <label class="button wide" data-usb>Install an .os3kapp file…<input id="applet-file" type="file" accept=".os3kapp,.OS3KApp" hidden></label>
+      <h3>On the Neo</h3>
+      <ul class="installed" id="installed-list"></ul>
+    </div>
+
+    <div class="tab" data-tab="output" hidden>
+      <p class="muted" id="output-empty">Text the Neo sends, exports, print jobs and screenshots show up here.</p>
+      <ol class="outputs" id="outputs"></ol>
+    </div>
+
+    <div class="tab" data-tab="settings" hidden>
+      <div class="row">
+        <label for="layout"><strong>Key caps</strong></label>
+        <select id="layout"><option value="us">US</option><option value="sv">Swedish</option></select>
+      </div>
+      <div class="row">
+        <label for="show-keyboard"><strong>On-screen keyboard</strong></label>
+        <input type="checkbox" id="show-keyboard" checked>
+      </div>
+      <div class="row">
+        <label for="lcd-style"><strong>Screen</strong></label>
+        <select id="lcd-style">
+          <option value="classic">Classic grey-green</option>
+          <option value="paper">Paper white</option>
+          <option value="night">Night (inverted)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label for="pixel-grid"><strong>Pixel grid</strong></label>
+        <input type="checkbox" id="pixel-grid" checked>
+      </div>
+      <h3>Saved state</h3>
+      <div class="buttons">
+        <button type="button" id="backup">Download state</button>
+        <label class="button">Restore state…<input id="restore" type="file" accept=".state" hidden></label>
+        <button type="button" id="forget" class="danger">Forget firmware and state</button>
+      </div>
+      <p class="muted small">The state holds the Neo's RAM and flash: every file and setting.</p>
+    </div>
+  </aside>
 </main>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="keyboard.js"></script>
+<script src="infrared.js"></script>
 <script src="app.js"></script>
 <script src="matneo.js"></script>
 </body>

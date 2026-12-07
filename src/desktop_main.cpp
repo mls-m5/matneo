@@ -38,6 +38,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -58,6 +59,7 @@ constexpr int lcdWidth = Lcd::width;
 constexpr int lcdHeight = Lcd::height;
 constexpr double maxFrameSeconds = 0.1; // after a stall, do not try to catch up
 constexpr double autosaveSeconds = 10;
+constexpr double minimumKeyPress = 0.05; // seconds a key is held at least (neoKey)
 #ifdef __EMSCRIPTEN__
 constexpr int border = 0; // the page draws the bezel around the canvas
 #else
@@ -362,6 +364,7 @@ public:
     // autosave. Returns false when the program should end.
     bool frame() {
         handleEvents();
+        releasePendingKeys();
         const uint64_t now = SDL_GetPerformanceCounter();
         const double elapsed = static_cast<double>(now - _lastCounter) / static_cast<double>(SDL_GetPerformanceFrequency());
         _lastCounter = now;
@@ -386,15 +389,7 @@ public:
     // ---- The web page's controls (web/app.js, docs/web.md) ----
 
     // A key from the on-screen keyboard (HID usage).
-    void webKey(int usage, bool down) {
-        if (_session.setKey(usage, down)) {
-            if (down) {
-                _held.insert(static_cast<SDL_Scancode>(usage));
-            } else {
-                _held.erase(static_cast<SDL_Scancode>(usage));
-            }
-        }
-    }
+    void webKey(int usage, bool down) { neoKey(usage, down); }
 
     // A host command by its Ctrl+Shift letter (R, S, U, E, A, L, P, Q).
     void webCommand(char letter) {
@@ -444,6 +439,26 @@ public:
     // A byte from another tab's UART 2, delivered at its baud rate in runFor.
     void webIrReceive(uint8_t byte, int baud, bool irda) {
         if (_webIr) _webIrReceiver.push(byte, baud, irda);
+    }
+
+    // The applets in the flash (not removed), as a JSON array of
+    // {"id": "FF71", "name": "...", "version": "..."}.
+    std::string webApplets() {
+        const auto data = _session.flash().data();
+        std::string json = "[";
+        for (const auto &applet : FlashImage::fromData({data.begin(), data.end()}).applets()) {
+            if (applet.appletId == 0 || data[applet.address - firmware::flashBase + 0x10] != 0xff) continue;
+            std::string name;
+            for (char c : applet.name) {
+                if (c == '"' || c == '\\') name += '\\';
+                if (static_cast<unsigned char>(c) >= 0x20 && static_cast<unsigned char>(c) < 0x7f) name += c;
+            }
+            char entry[160];
+            std::snprintf(entry, sizeof entry, "%s{\"id\":\"%04X\",\"name\":\"%s\"}", json.size() > 1 ? "," : "",
+                          applet.appletId, name.c_str());
+            json += entry;
+        }
+        return json + "]";
     }
 
     // The page's status line, as JSON.
@@ -891,12 +906,41 @@ private:
             return;
         }
         if (key.repeat) return; // the Neo does its own key repeat
-        if (_session.setKey(static_cast<int>(code), down)) {
-            if (down) {
-                _held.insert(code);
-            } else {
-                _held.erase(code);
+        neoKey(static_cast<int>(code), down);
+    }
+
+    // Keys reach the Neo through here. A release that comes sooner than
+    // minimumKeyPress after its press (both in one frame: a tap on the web
+    // page's keyboard, a key sent by a test driver) waits, so the OS's
+    // keyboard scan still sees the key.
+    void neoKey(int usage, bool down) {
+        if (down) {
+            _pendingReleases.erase(usage);
+            if (_session.setKey(usage, true)) _held[usage] = _uptime;
+            return;
+        }
+        const auto held = _held.find(usage);
+        if (held == _held.end()) return;
+        if (_uptime - held->second < minimumKeyPress) {
+            _pendingReleases.insert(usage);
+            return;
+        }
+        _session.setKey(usage, false);
+        _held.erase(held);
+    }
+
+    void releasePendingKeys() {
+        for (auto it = _pendingReleases.begin(); it != _pendingReleases.end();) {
+            const auto held = _held.find(*it);
+            if (held != _held.end() && _uptime - held->second < minimumKeyPress) {
+                ++it;
+                continue;
             }
+            if (held != _held.end()) {
+                _session.setKey(*it, false);
+                _held.erase(held);
+            }
+            it = _pendingReleases.erase(it);
         }
     }
 
@@ -966,8 +1010,9 @@ private:
     }
 
     void releaseAllKeys() {
-        for (const auto code : _held) _session.setKey(static_cast<int>(code), false);
+        for (const auto &[usage, since] : _held) _session.setKey(usage, false);
         _held.clear();
+        _pendingReleases.clear();
     }
 
     void draw(bool pace = true) {
@@ -1072,7 +1117,8 @@ private:
     std::unique_ptr<SDL_Window, WindowDeleter> _window;
     std::unique_ptr<SDL_Renderer, RendererDeleter> _renderer;
     std::unique_ptr<SDL_Texture, TextureDeleter> _texture;
-    std::set<SDL_Scancode> _held;
+    std::map<int, double> _held;   // Neo keys down (usage -> _uptime when pressed)
+    std::set<int> _pendingReleases; // released, but held for minimumKeyPress first
     std::unique_ptr<UsbHost> _usbHost;
     usb::HidTextCapture _sendCapture;
     double _sendQuiet = 0;      // emulated seconds without new Send text
@@ -1147,6 +1193,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE void matneo_ir_enable(int on) {
 
 extern "C" EMSCRIPTEN_KEEPALIVE void matneo_ir_receive(int byte, int baud, int irda) {
     if (webApp) webApp->webIrReceive(static_cast<uint8_t>(byte), baud, irda != 0);
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE const char *matneo_applets() {
+    static std::string applets;
+    applets = webApp ? webApp->webApplets() : std::string{"[]"};
+    return applets.c_str();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE const char *matneo_status() {
