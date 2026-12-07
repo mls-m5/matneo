@@ -365,7 +365,6 @@ uint32_t Cpu::shift(int type, bool left, uint32_t value, int count, int size) {
 void Cpu::exception(int vector, uint32_t returnPc) {
     const uint16_t oldSr = _sr;
     setSr(static_cast<uint16_t>((_sr | srSupervisor) & ~srTrace));
-    _traceAfter = false;
     push32(returnPc);
     push16(oldSr);
     _pc = read32(static_cast<uint32_t>(vector) * 4);
@@ -380,7 +379,6 @@ void Cpu::addressErrorException(const AddressError &error) {
     _processingGroup0 = true;
     const uint16_t oldSr = _sr;
     setSr(static_cast<uint16_t>((_sr | srSupervisor) & ~srTrace));
-    _traceAfter = false;
     const uint16_t functionCode = static_cast<uint16_t>((oldSr & srSupervisor ? 4 : 0) | (error.instruction ? 2 : 1));
     const uint16_t accessInfo =
         static_cast<uint16_t>((_opcode & 0xffe0u) | (error.write ? 0 : 0x10) | (error.instruction ? 0x08 : 0) |
@@ -417,7 +415,7 @@ bool Cpu::takeInterrupt() {
     push16(oldSr);
     const int vector = _bus.interruptVector(level);
     _pc = read32(static_cast<uint32_t>(vector) * 4);
-    _cycles += 44 - 7 * 4; // 44 cycles in total, the bus accesses counted above
+    _cycles += 44 - 5 * 4; // 44 cycles in total; the 5 bus accesses above are counted
     return true;
 }
 
@@ -433,7 +431,6 @@ void Cpu::reset() {
     _sr = 0x2700;
     _runState = CpuRunState::Running;
     _nmiPending = false;
-    _traceAfter = false;
     _cycles = 0;
     _a[7] = _bus.read16(0) << 16 | _bus.read16(2);
     _pc = _bus.read16(4) << 16 | _bus.read16(6);
@@ -479,11 +476,16 @@ int Cpu::step() {
         if (takeInterrupt()) return _cycles;
         if (_runState == CpuRunState::Stopped) return 4;
         const bool trace = _sr & srTrace;
+        _noTrace = false;
         _instructionPc = _pc;
         _opcode = fetch16();
         execute(_opcode);
         ++_instructionCount;
-        if (trace && _runState == CpuRunState::Running) exception(vectorTrace, _pc);
+        // A traced STOP takes the trace exception at once instead of stopping.
+        if (trace && !_noTrace && _runState != CpuRunState::Halted) {
+            _runState = CpuRunState::Running;
+            exception(vectorTrace, _pc);
+        }
     }
     catch (const AddressError &error) {
         addressErrorException(error);
@@ -527,7 +529,7 @@ void Cpu::execute(uint16_t opcode) {
         executeAddSub(opcode, false);
         break;
     case 0xa:
-        exception(vectorLineA, _instructionPc);
+        notExecuted(vectorLineA);
         break;
     case 0xb:
         executeCmpEor(opcode);
@@ -542,7 +544,7 @@ void Cpu::execute(uint16_t opcode) {
         executeShift(opcode);
         break;
     default:
-        exception(vectorLineF, _instructionPc);
+        notExecuted(vectorLineF);
         break;
     }
 }

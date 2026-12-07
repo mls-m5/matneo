@@ -32,6 +32,20 @@ void setVectors(RamBus &bus) {
     bus.words(0, {0x0000, 0x8000, 0x0000, 0x1000});
 }
 
+// Vectors for the trace tests: illegal $3000, Line A $3100, trace $4000, TRAP #0 $5000.
+Cpu &traceSetup(RamBus &bus, Cpu &cpu, std::initializer_list<uint16_t> program) {
+    setVectors(bus);
+    bus.words(0x10, {0x0000, 0x3000});
+    bus.words(0x28, {0x0000, 0x3100});
+    bus.words(0x24, {0x0000, 0x4000});
+    bus.words(0x80, {0x0000, 0x5000});
+    bus.words(0x1000, {0x46fc, 0xa700}); // move #$a700,sr: trace on from the next instruction
+    bus.words(0x1004, program);
+    cpu.reset();
+    cpu.step();
+    return cpu;
+}
+
 } // namespace
 
 TEST_SUIT_BEGIN(Cpu)
@@ -84,6 +98,56 @@ TEST_CASE("interrupt above the mask is taken with the autovector") {
     cpu.step();
     EXPECT_EQ(cpu.pc(), 0x3000u);
     EXPECT_EQ((cpu.sr() & 0x0700), 0x0400);
+}
+
+TEST_CASE("interrupt processing takes 44 cycles") {
+    RamBus bus;
+    setVectors(bus);
+    bus.words(0x64 + 4 * 3, {0x0000, 0x3000});
+    bus.words(0x1000, {0x46fc, 0x2000, 0x4e71}); // move #$2000,sr; nop
+    Cpu cpu{bus};
+    cpu.reset();
+    cpu.step();
+    cpu.setInterruptLevel(4);
+    EXPECT_EQ(cpu.step(), 44);
+}
+
+
+TEST_CASE("an illegal or Line-A instruction under trace is not traced") {
+    {
+        RamBus bus;
+        Cpu cpu{bus};
+        traceSetup(bus, cpu, {0x4afc}); // illegal
+        cpu.step();
+        EXPECT_EQ(cpu.pc(), 0x3000u);
+    }
+    {
+        RamBus bus;
+        Cpu cpu{bus};
+        traceSetup(bus, cpu, {0xa123}); // Line A
+        cpu.step();
+        EXPECT_EQ(cpu.pc(), 0x3100u);
+        EXPECT_EQ(bus.read16(cpu.a(7) + 4), 0x1004); // the instruction's own address
+    }
+}
+
+TEST_CASE("TRAP under trace is traced: the trace handler runs with the TRAP handler's address stacked") {
+    RamBus bus;
+    Cpu cpu{bus};
+    traceSetup(bus, cpu, {0x4e40}); // trap #0
+    cpu.step();
+    EXPECT_EQ(cpu.pc(), 0x4000u);
+    EXPECT_EQ(bus.read16(cpu.a(7) + 4), 0x5000);
+}
+
+TEST_CASE("STOP under trace takes the trace exception instead of stopping") {
+    RamBus bus;
+    Cpu cpu{bus};
+    traceSetup(bus, cpu, {0x4e72, 0x2700}); // stop #$2700
+    cpu.step();
+    EXPECT_TRUE(cpu.runState() == CpuRunState::Running);
+    EXPECT_EQ(cpu.pc(), 0x4000u);
+    EXPECT_EQ(bus.read16(cpu.a(7) + 4), 0x1008); // after the STOP
 }
 
 TEST_SUIT_END

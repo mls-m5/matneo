@@ -326,6 +326,14 @@ if(NOT EMSCRIPTEN)
             --press 7.4:Enter --press 8.5:F1
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-reboot.png")
         set_tests_properties(applet_editor_reboot PROPERTIES FIXTURES_REQUIRED editor_files)
+        if(TARGET matneo-usb)
+            # A file over 16 KiB (put over USB) is read only in matneo Edit and is not cut on save.
+            add_test(NAME applet_editor_big_file COMMAND ${CMAKE_COMMAND} -DCHECK=$<TARGET_FILE:matneo-check>
+                -DUSB=$<TARGET_FILE:matneo-usb> -DEDITOR=${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp
+                -DOUT=${CMAKE_CURRENT_BINARY_DIR}/editor-big-file
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/check_editor_big_file.cmake)
+            set_tests_properties(applet_editor_big_file PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED")
+        endif()
         set_tests_properties(applet_editor applet_editor_reopen applet_editor_files applet_editor_reboot
             PROPERTIES SKIP_RETURN_CODE 77)
         # Applet install over USB into a running Neo with a saved file (the OS
@@ -400,7 +408,13 @@ if(NOT EMSCRIPTEN)
             --press 17.3:Down --press 17.7:Down --press 18.1:Down --press 18.9:Enter --press 20:X
             --hold 20.5:0.3:Command --press 20.55:V --applet "${CMAKE_CURRENT_BINARY_DIR}/editor.os3kapp"
             --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-clipboard.png")
-        set_tests_properties(applet_editor_find applet_editor_clipboard PROPERTIES SKIP_RETURN_CODE 77)
+        # Cmd-V with an empty clipboard keeps the selection ("abc" stays selected).
+        add_test(NAME applet_editor_paste_empty COMMAND matneo-check --seconds 22 ${open_editor}
+            --type 17.5:abc --hold "18.5:1.2:Left Shift" --press 18.6:Left --press 18.9:Left --press 19.2:Left
+            --hold 20.5:0.3:Command --press 20.55:V
+            --expect-screen "${CMAKE_CURRENT_SOURCE_DIR}/test/expected/editor-paste-empty.png")
+        set_tests_properties(applet_editor_find applet_editor_clipboard applet_editor_paste_empty
+            PROPERTIES SKIP_RETURN_CODE 77)
         # Bounce (examples/bounce): Right held for 0.2 s right after the start
         # moves the paddle under the first ball: "caught 1".
         add_test(NAME applet_bounce COMMAND matneo-check --seconds 17.5 --press 2:Y --press 3:Enter

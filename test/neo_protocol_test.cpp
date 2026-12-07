@@ -157,9 +157,22 @@ TEST_CASE("file write sends the data in blocks") {
 }
 
 TEST_CASE("text conversion handles the Neo's special codes") {
-    const std::vector<uint8_t> neoText{'a', 0xad, 'b', 0x8d, 'c', 0xb0, 0xb0, 0x80};
-    EXPECT_EQ(neoTextToUtf8(neoText), "ab\tc°€");
-    EXPECT_TRUE(utf8ToNeoText("°€") == (std::vector<uint8_t>{0xb0, 0xb0, 0x80}));
+    // AD is a line-breaking hyphen, 8D a line-breaking tab, 8F an invisible break.
+    const std::vector<uint8_t> neoText{'a', 0xad, 'b', 0x8d, 'c', 0x8f, 0x80};
+    EXPECT_EQ(neoTextToUtf8(neoText), "a-b\tc€");
+}
+
+TEST_CASE("a typed degree sign is a raw B0; B0 x B0 is an escape") {
+    // AlphaWord on OS 3.14 stores a typed "a°bc" as 61 B0 62 63 (the bytes
+    // read over USB in matneo) and shows B0 A3 B0 as "£".
+    EXPECT_EQ(neoTextToUtf8(std::vector<uint8_t>{'a', 0xb0, 'b', 'c'}), "a°bc");
+    EXPECT_EQ(neoTextToUtf8(std::vector<uint8_t>{'a', 0xb0, 0xa3, 0xb0, 'b'}), "a£b");
+    EXPECT_EQ(neoTextToUtf8(std::vector<uint8_t>{0xb0}), "°");
+    // Written as the escape, so "°C°" cannot be misread.
+    const auto written = utf8ToNeoText("°C°");
+    EXPECT_TRUE(written == (std::vector<uint8_t>{0xb0, 0xb0, 0xb0, 'C', 0xb0, 0xb0, 0xb0}));
+    EXPECT_EQ(neoTextToUtf8(written), "°C°");
+    EXPECT_EQ(neoTextToUtf8(utf8ToNeoText("£§ 20°")), "£§ 20°");
 }
 
 TEST_SUIT_END

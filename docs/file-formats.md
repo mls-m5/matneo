@@ -316,10 +316,15 @@ maps in `neotools/character_map/`):
 | `0x0D` | newline |
 | `0x81` (`0xA1` in old versions) | soft line-break space |
 | `0x8D` (`0xA3` old) | soft tab |
-| `0xAD` | soft hyphen |
+| `0xAD` | line-breaking hyphen (exported as `-`) |
 | `0x8F` | invisible break marker |
-| `0xB0 x` | escape: x is a literal character |
-| `0xA4`, `0xA7` | unused |
+| `0xB0 x 0xB0` | escape: x is a literal character (NEO Manager writes these; OS 3.14 shows `B0 A3 B0` as £) |
+| `0xB0` alone | ° (AlphaWord stores a typed ° as a raw `B0`) |
+| `0xA1..0xBF` | Latin-1, stored raw by AlphaWord on OS 3.14 (£ = `A3`, § = `A7`). neotools calls `A4`/`A7` unused and `A3` an old tab, which is not what OS 3.14 does |
+
+Checked in matneo (OS 3.14, reading the bytes over USB): typing `a°bc` stores `61 B0 62 63`;
+`£` and `§` are `A3` and `A7`; a hyphen or space at a line wrap stays `2D`/`20`. matneo
+writes ° as `B0 B0 B0` so that "°x°" cannot read as an escape (`neo_protocol_test`).
 
 ## The user's `appletlist.json`
 

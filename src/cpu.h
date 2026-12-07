@@ -238,8 +238,14 @@ private:
     void executeBitOperation(uint16_t opcode, int bitNumber);
     void divide(uint16_t opcode, bool isSigned);
     void multiply(uint16_t opcode, bool isSigned);
-    void illegal() { exception(cpu::vectorIllegal, _instructionPc); }
-    void privilegeViolation() { exception(cpu::vectorPrivilege, _instructionPc); }
+    // Exceptions for an instruction that is not executed; such an instruction
+    // is not traced (MC68000 UM, trace exception), unlike TRAP, CHK or DIVx.
+    void notExecuted(int vector) {
+        _noTrace = true;
+        exception(vector, _instructionPc);
+    }
+    void illegal() { notExecuted(cpu::vectorIllegal); }
+    void privilegeViolation() { notExecuted(cpu::vectorPrivilege); }
 
     ICpuBus &_bus;
     std::array<uint32_t, 8> _d{};
@@ -252,7 +258,7 @@ private:
     int _cycles = 0;
     int _interruptLevel = 0;
     bool _nmiPending = false;
-    bool _traceAfter = false;
+    bool _noTrace = false; // the current instruction was not executed (illegal, privileged, Line A/F)
     bool _processingGroup0 = false;
     CpuRunState _runState = CpuRunState::Running;
     uint64_t _instructionCount = 0;
