@@ -50,6 +50,7 @@ Start with the [guide](docs/guide.md). All documentation is in [docs/](docs/): t
 writing applets ([applet-sdk.md](docs/applet-sdk.md), [editor.md](docs/editor.md)),
 infrared ([infrared.md](docs/infrared.md)), USB file transfer
 ([usb-transfer.md](docs/usb-transfer.md)), writing Swedish ([swedish.md](docs/swedish.md)), our applets on the real Neo
-([real-neo.md](docs/real-neo.md)), IR hardware and TV remotes ([ir-hardware.md](docs/ir-hardware.md))
+([real-neo.md](docs/real-neo.md)), IR hardware and TV remotes ([ir-hardware.md](docs/ir-hardware.md)),
+how the stock applets run ([compatibility.md](docs/compatibility.md))
 and the roadmap. Working on the code:
 [AGENTS.md](AGENTS.md).

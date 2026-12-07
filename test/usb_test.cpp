@@ -113,6 +113,16 @@ TEST_CASE("chip ID, write-1-to-clear interrupts and byte writes to one-byte regi
     EXPECT_EQ(chip.read16(Isp1763::HcInterrupt), 0x0040);
 }
 
+TEST_CASE("SW Reset: RESET_ALL and RESET_HC read back 0, RESET_ATX is kept") {
+    Isp1763 chip;
+    chip.write16(Isp1763::SwReset, 0x0001);
+    EXPECT_EQ(chip.read16(Isp1763::SwReset), 0);
+    chip.write16(Isp1763::SwReset, 0x0002);
+    EXPECT_EQ(chip.read16(Isp1763::SwReset), 0);
+    chip.write16(Isp1763::SwReset, 0x0008);
+    EXPECT_EQ(chip.read16(Isp1763::SwReset), 0x0008);
+}
+
 TEST_CASE("soft connect through the OTG control register, INT pin needs GLINTENA") {
     Isp1763 chip;
     chip.setVbus(true);
