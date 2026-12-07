@@ -239,6 +239,26 @@ TEST_CASE("UsbHost refuses a configuration descriptor shorter than its header") 
     EXPECT_FALSE(host.enumerate().has_value());
 }
 
+TEST_CASE("UsbHost refuses packet sizes of 0 instead of looping") {
+    Isp1763 chip;
+    FakeFirmware firmware{chip};
+    firmware.configuration[22] = 0; // the bulk IN endpoint's wMaxPacketSize
+    UsbHost host{chip, [&](double) { firmware.service(); }};
+    chip.setVbus(true);
+    chip.write16(Isp1763::OtgControlSet, 0x0081);
+    EXPECT_TRUE(host.waitForConnect(0.1));
+    EXPECT_FALSE(host.enumerate().has_value());
+    firmware.configuration[22] = 64;
+    firmware.device[7] = 0; // bMaxPacketSize0
+    EXPECT_FALSE(host.enumerate().has_value());
+    EXPECT_FALSE(host.bulkOut(1, {1, 2, 3}, 0, 0.01));
+    // A transport over an endpoint without a packet size has no endpoint.
+    UsbDeviceInfo device;
+    device.endpoints = {{0x82, 2, 0}, {0x01, 2, 64}};
+    UsbNeoTransport transport{host, device};
+    EXPECT_FALSE(transport.valid());
+}
+
 TEST_CASE("HID usages to text") {
     EXPECT_EQ(usb::hidUsageToText(0x04, false), "a");
     EXPECT_EQ(usb::hidUsageToText(0x04, true), "A");

@@ -129,4 +129,46 @@ TEST_CASE("IR socket: two endpoints on one path pass bytes at the baud rate") {
     EXPECT_EQ(first.lost(), 1u);
 }
 
+TEST_CASE("IR socket: a full socket buffer delays records but never splits or loses them") {
+    const std::string path = socketPath();
+    Machine machine;
+    machine.setFlash(resetFlash());
+    machine.reset();
+    DragonBall &uart = machine.dragonBall();
+    irdaSetup(uart, 0x002f); // 115200 baud
+    IrSocket first{path};
+    IrSocket second{path};
+    first.poll(uart, 0); // accepts
+    ASSERT_TRUE(first.connected());
+    const double baud = uart.uartBaudRate(1);
+    constexpr uint64_t count = 100000; // 600 KB of records: more than the socket buffer
+    for (uint64_t i = 0; i < count; ++i) second.send(static_cast<uint8_t>(i), baud, true);
+    EXPECT_EQ(second.lost(), 0u);
+    for (int i = 0; i < 20000 && first.received() + first.lost() < count; ++i) {
+        second.poll(uart, 0); // sends what is buffered
+        first.poll(uart, 0.001);
+    }
+    EXPECT_EQ(first.received(), count);
+    EXPECT_EQ(first.lost(), 0u);
+}
+
+TEST_CASE("IR socket: two programs that both listen end up connected") {
+    const std::string path = socketPath();
+    Machine machine;
+    machine.setFlash(resetFlash());
+    machine.reset();
+    DragonBall &uart = machine.dragonBall();
+    IrSocket first{path};
+    ASSERT_TRUE(first.listening());
+    unlink(path.c_str()); // as if a second program started at the same moment
+    IrSocket second{path};
+    ASSERT_TRUE(second.listening());
+    for (int i = 0; i < 300 && !(first.connected() && second.connected()); ++i) {
+        first.poll(uart, 0.001);
+        second.poll(uart, 0.001);
+    }
+    EXPECT_TRUE(first.connected());
+    EXPECT_TRUE(second.connected());
+}
+
 TEST_SUIT_END

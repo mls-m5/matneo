@@ -85,6 +85,9 @@ private:
     Isp1763 &_chip;
     Advance _advance;
     double _sinceFrame = 0;
+    // EP0's packet size: a shorter packet ends a control IN data stage. 64
+    // (the ISP1763A's) until the device descriptor says otherwise.
+    uint16_t _maxPacket0 = 64;
 };
 
 } // namespace matneo

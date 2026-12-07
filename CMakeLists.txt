@@ -239,6 +239,10 @@ if(MATNEO_BUILD_GUI AND NOT EMSCRIPTEN)
         # Skipped (exit code 77) without the dumps.
         add_test(NAME desktop_smoke COMMAND matneo --no-state --frames 120)
         set_tests_properties(desktop_smoke PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+        # A misspelt key in the test script is reported at start-up.
+        add_test(NAME desktop_unknown_key COMMAND matneo --no-state --frames 1 --press 1:Nonsense)
+        set_tests_properties(desktop_unknown_key PROPERTIES PASS_REGULAR_EXPRESSION "unknown key 'Nonsense'"
+            ENVIRONMENT "SDL_VIDEODRIVER=dummy")
         # USB from the frontend: Ctrl+Shift+U (Send capture), I (import), E (export).
         add_test(NAME desktop_usb COMMAND ${CMAKE_COMMAND} -DMATNEO=$<TARGET_FILE:matneo> -DDUMP=${MATNEO_DUMP_DIR}
             -DIMPORT=${CMAKE_CURRENT_SOURCE_DIR}/test/data/usb-import.txt -DOUT=${CMAKE_CURRENT_BINARY_DIR}/desktop-usb
