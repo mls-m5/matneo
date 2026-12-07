@@ -442,6 +442,138 @@ public:
         if (_webIr) _webIrReceiver.push(byte, baud, irda);
     }
 
+    // ---- Raw USB bridge (test/web/fake_webusb.js, docs/web.md) ----
+    // The page's WebUSB code talks to the emulated Neo as to a real one: a fake
+    // navigator.usb forwards each call here. Every call runs the Neo (in
+    // emulated time) until the transfer is done, as UsbHost does natively.
+
+    // Plugs the cable in (or, after the switch to direct mode, waits for the
+    // Neo to come back) and enumerates it: the product ID (0xBD04 keyboard,
+    // 0xBD01 direct mode), or 0 when the Neo does not connect.
+    int webUsbBridgePlug() {
+        if (_usbBusy) return 0;
+        _usbBusy = true;
+        _bridgeDevice.reset();
+        try {
+            bool connected;
+            if (_bridgeSwitching) {
+                // The Neo drops off the bus and comes back in direct mode (about 2.6 s).
+                connected = _usbHost->waitForDisconnect(6) && _usbHost->waitForConnect(6);
+            } else {
+                saveSendText();
+                setCable(false);
+                usbAdvance(1.0); // the OS polls the cable pins; give it time to see the unplug
+                setCable(true);
+                connected = _usbHost->waitForFreshConnect(5);
+            }
+            _bridgeSwitching = false;
+            _bridge = true;
+            if (connected) _bridgeDevice = _usbHost->enumerate();
+        } catch (const UsbCancelled &) {
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "matneo: USB bridge: %s\n", e.what());
+        }
+        _usbBusy = false;
+        return _bridgeDevice ? _bridgeDevice->product : 0;
+    }
+
+    // The enumerated device as JSON: vendor, product, interface class and the
+    // endpoints of interface 0 ({address, attributes, maxPacket}).
+    std::string webUsbBridgeInfo() {
+        if (!_bridgeDevice) return "null";
+        const auto &d = *_bridgeDevice;
+        std::string json = "{\"vendor\":" + std::to_string(d.vendor) + ",\"product\":" + std::to_string(d.product) +
+                           ",\"interfaceClass\":" + std::to_string(d.interfaceClass) + ",\"endpoints\":[";
+        for (size_t i = 0; i < d.endpoints.size(); ++i) {
+            const auto &e = d.endpoints[i];
+            json += (i ? "," : "") + std::string{"{\"address\":"} + std::to_string(e.address) +
+                    ",\"attributes\":" + std::to_string(e.attributes) + ",\"maxPacket\":" + std::to_string(e.maxPacket) +
+                    "}";
+        }
+        return json + "]}";
+    }
+
+    // A control transfer. OUT: `data` holds `length` bytes; IN: up to `length`
+    // bytes are written to `data`. Returns the bytes moved, or -1 (STALL, timeout).
+    int webUsbBridgeControl(int requestType, int request, int value, int index, uint8_t *data, int length) {
+        if (!_bridge || _usbBusy || length < 0) return -1;
+        const bool in = requestType & 0x80;
+        std::optional<std::vector<uint8_t>> result;
+        _usbBusy = true;
+        try {
+            result = _usbHost->control(static_cast<uint8_t>(requestType), static_cast<uint8_t>(request),
+                                       static_cast<uint16_t>(value), static_cast<uint16_t>(index),
+                                       static_cast<uint16_t>(length),
+                                       in ? std::vector<uint8_t>{} : std::vector<uint8_t>(data, data + length));
+        } catch (const UsbCancelled &) {
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "matneo: USB bridge: %s\n", e.what());
+        }
+        _usbBusy = false;
+        if (!result) return -1;
+        // The last of the five HID SET_REPORTs (E0..E4) switches the Neo to direct mode:
+        // the next plug waits for it to leave and come back.
+        if (requestType == 0x21 && request == 0x09 && length == 1 && data[0] == 0xe4) _bridgeSwitching = true;
+        if (!in) return length;
+        std::copy(result->begin(), result->end(), data);
+        return static_cast<int>(result->size());
+    }
+
+    // The enumerated device's bulk endpoint (IN or OUT) and its packet size.
+    std::optional<UsbDeviceInfo::Endpoint> bridgeEndpoint(bool in) const {
+        if (!_bridgeDevice) return std::nullopt;
+        for (const auto &e : _bridgeDevice->endpoints) {
+            if ((e.attributes & 3) == 2 && e.maxPacket && ((e.address & 0x80) != 0) == in) return e;
+        }
+        return std::nullopt;
+    }
+
+    // Bulk OUT: `length` bytes in max-size packets. Returns `length`, or -1.
+    int webUsbBridgeOut(const uint8_t *data, int length) {
+        const auto endpoint = bridgeEndpoint(false);
+        if (!_bridge || _usbBusy || !endpoint || length < 0) return -1;
+        _usbBusy = true;
+        bool ok = false;
+        try {
+            ok = _usbHost->bulkOut(endpoint->address & 0x0f, std::vector<uint8_t>(data, data + length),
+                                   endpoint->maxPacket, 2.0);
+        } catch (const UsbCancelled &) {
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "matneo: USB bridge: %s\n", e.what());
+        }
+        _usbBusy = false;
+        return ok ? length : -1;
+    }
+
+    // Bulk IN: packets until a short one or `length` bytes, waiting up to
+    // `timeoutMs` of emulated time for the first. Returns the byte count; -1
+    // when nothing came.
+    int webUsbBridgeIn(uint8_t *data, int length, int timeoutMs) {
+        const auto endpoint = bridgeEndpoint(true);
+        if (!_bridge || _usbBusy || !endpoint || length <= 0) return -1;
+        _usbBusy = true;
+        std::vector<uint8_t> result;
+        try {
+            result = _usbHost->bulkIn(endpoint->address & 0x0f, static_cast<size_t>(length), endpoint->maxPacket,
+                                      std::max(timeoutMs, 1) / 1000.0);
+        } catch (const UsbCancelled &) {
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "matneo: USB bridge: %s\n", e.what());
+        }
+        _usbBusy = false;
+        if (result.empty()) return -1;
+        std::copy(result.begin(), result.end(), data);
+        return static_cast<int>(result.size());
+    }
+
+    void webUsbBridgeUnplug() {
+        if (!_bridge) return;
+        _bridge = false;
+        _bridgeSwitching = false;
+        _bridgeDevice.reset();
+        setCable(false);
+    }
+
     // The applets in the flash (not removed), as a JSON array of
     // {"id": "FF71", "name": "...", "version": "..."}.
     std::string webApplets() {
@@ -471,7 +603,7 @@ public:
                       "{\"power\":%s,\"usb\":\"%s\",\"busy\":%s,\"printer\":%s,\"contrast\":%d,"
                       "\"seconds\":%.3f,\"cycles\":%llu,\"ir\":%s,\"irReceived\":%llu,\"irLost\":%llu}",
                       _session.poweredOff() ? "false" : "true",
-                      _usbKeyboard ? "keyboard" : (_usbPlugged ? "plugged" : "unplugged"), _usbBusy ? "true" : "false",
+                      _bridge ? "bridge" : _usbKeyboard ? "keyboard" : (_usbPlugged ? "plugged" : "unplugged"), _usbBusy ? "true" : "false",
                       _session.printer() ? "true" : "false", _session.lcd().volume(), _uptime,
                       static_cast<unsigned long long>(machine.cycles()), _webIr ? "true" : "false",
                       static_cast<unsigned long long>(_webIrReceiver.received()),
@@ -511,7 +643,7 @@ private:
 #ifndef __EMSCRIPTEN__
         sliced = sliced || _ir;
 #else
-        sliced = sliced || _webIr;
+        sliced = sliced || _webIr || _bridge;
 #endif
         if (!sliced) {
             _session.run(seconds);
@@ -527,6 +659,11 @@ private:
             if (_ir) _ir->poll(_session.machine().dragonBall(), step);
 #else
             if (_webIr) _webIrReceiver.deliver(_session.machine().dragonBall(), step);
+            if (_bridge && _session.usbChip().connected()) {
+                // Between the page's transfers the bus stays alive: a start-of-frame every millisecond.
+                _session.usbChip().startOfFrame();
+                _session.updateUsbInterrupt();
+            }
 #endif
             if (_usbKeyboard) pollKeyboardReports(step);
             if (_session.printer()) pollPrinter(step);
@@ -1146,6 +1283,9 @@ private:
 #ifndef __EMSCRIPTEN__
     std::unique_ptr<IrSocket> _ir;
 #else
+    bool _bridge = false;          // the raw USB bridge owns the cable (webUsbBridge*)
+    bool _bridgeSwitching = false; // the Neo was told to switch to direct mode
+    std::optional<UsbDeviceInfo> _bridgeDevice;
     bool _webIr = false;         // infrared to other tabs (web/infrared.js)
     IrReceiver _webIrReceiver;   // bytes from the other tabs, paced into UART 2
 #endif
@@ -1195,6 +1335,34 @@ extern "C" EMSCRIPTEN_KEEPALIVE void matneo_ir_enable(int on) {
 
 extern "C" EMSCRIPTEN_KEEPALIVE void matneo_ir_receive(int byte, int baud, int irda) {
     if (webApp) webApp->webIrReceive(static_cast<uint8_t>(byte), baud, irda != 0);
+}
+
+// Raw USB bridge to the emulated Neo (test/web/fake_webusb.js, docs/web.md).
+extern "C" EMSCRIPTEN_KEEPALIVE int matneo_usb_bridge_plug() {
+    return webApp ? webApp->webUsbBridgePlug() : 0;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE const char *matneo_usb_bridge_info() {
+    static std::string info;
+    info = webApp ? webApp->webUsbBridgeInfo() : std::string{"null"};
+    return info.c_str();
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int matneo_usb_bridge_control(int requestType, int request, int value, int index,
+                                                              uint8_t *data, int length) {
+    return webApp ? webApp->webUsbBridgeControl(requestType, request, value, index, data, length) : -1;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int matneo_usb_bridge_out(const uint8_t *data, int length) {
+    return webApp ? webApp->webUsbBridgeOut(data, length) : -1;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int matneo_usb_bridge_in(uint8_t *data, int maxLength, int timeoutMs) {
+    return webApp ? webApp->webUsbBridgeIn(data, maxLength, timeoutMs) : -1;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE void matneo_usb_bridge_unplug() {
+    if (webApp) webApp->webUsbBridgeUnplug();
 }
 
 extern "C" EMSCRIPTEN_KEEPALIVE const char *matneo_applets() {

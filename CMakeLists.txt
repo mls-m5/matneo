@@ -250,8 +250,8 @@ if(EMSCRIPTEN)
         -sINVOKE_RUN=0
         -sALLOW_MEMORY_GROWTH=1
         -sSTACK_SIZE=1MB
-        -sEXPORTED_FUNCTIONS=_main,_matneo_save,_matneo_key,_matneo_command,_matneo_import,_matneo_install,_matneo_status,_matneo_applets,_matneo_ir_enable,_matneo_ir_receive
-        -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString,ccall
+        -sEXPORTED_FUNCTIONS=_main,_matneo_save,_matneo_key,_matneo_command,_matneo_import,_matneo_install,_matneo_status,_matneo_applets,_matneo_ir_enable,_matneo_ir_receive,_matneo_usb_bridge_plug,_matneo_usb_bridge_info,_matneo_usb_bridge_control,_matneo_usb_bridge_out,_matneo_usb_bridge_in,_matneo_usb_bridge_unplug,_malloc,_free
+        -sEXPORTED_RUNTIME_METHODS=callMain,FS,UTF8ToString,ccall,HEAPU8
     )
     set_target_properties(matneo PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${site_dir}" SUFFIX ".js")
     foreach(asset IN ITEMS index.html style.css app.js keyboard.js infrared.js)
@@ -287,6 +287,11 @@ if(EMSCRIPTEN)
                 "${CMAKE_CURRENT_SOURCE_DIR}/test/web/infrared_page_test.mjs"
                 "${site_dir}" "${MATNEO_DUMP_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
             set_tests_properties(web_page_infrared PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240 ENVIRONMENT
+                "MATNEO_CHROME=$ENV{MATNEO_CHROME};LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH};NODE_PATH=$ENV{NODE_PATH};FONTCONFIG_FILE=$ENV{FONTCONFIG_FILE}")
+            # The raw USB bridge with a fake navigator.usb in a second tab (test/web/usb_bridge_test.mjs).
+            add_test(NAME web_usb_bridge COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/test/web/usb_bridge_test.mjs"
+                "${site_dir}" "${MATNEO_DUMP_DIR}")
+            set_tests_properties(web_usb_bridge PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180 ENVIRONMENT
                 "MATNEO_CHROME=$ENV{MATNEO_CHROME};LD_LIBRARY_PATH=$ENV{LD_LIBRARY_PATH};NODE_PATH=$ENV{NODE_PATH};FONTCONFIG_FILE=$ENV{FONTCONFIG_FILE}")
         endif()
     endif()
