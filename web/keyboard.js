@@ -98,12 +98,13 @@
   }
 
   const css = `
-.nk-keyboard { container-type: inline-size; box-sizing: border-box; width: 100%; padding: 0.6em;
+.nk-keyboard { container-type: inline-size; box-sizing: border-box; width: 100%; padding: 8px;
   background: #1b1c1d; border-radius: 0.6em; user-select: none; -webkit-user-select: none;
-  -webkit-touch-callout: none; touch-action: none; font: 600 clamp(5px, 1.55cqw, 13px)/1.1 system-ui, sans-serif; }
-.nk-row { display: grid; gap: 0.35em; margin-bottom: 0.35em; }
+  -webkit-touch-callout: none; touch-action: none; font: 600 13px/1.1 system-ui, sans-serif; }
+/* Sizes in cqw belong to the rows: an element's own cqw refer to an outer container. */
+.nk-row { display: grid; gap: 0.35em; margin-bottom: 0.35em; font-size: clamp(5px, 1.55cqw, 13px); }
 .nk-row:last-child { margin-bottom: 0; }
-.nk-row-fn { font-size: 0.82em; }
+.nk-row-fn { font-size: clamp(4.5px, 1.27cqw, 10.7px); }
 .nk-key { box-sizing: border-box; min-width: 0; height: 3.4em; padding: 0.25em 0.3em; margin: 0;
   display: flex; flex-direction: column; justify-content: center; align-items: center; overflow: hidden;
   border: 1px solid #111213; border-radius: 0.35em; color: #c9ccd0; font: inherit; text-align: center;
@@ -116,6 +117,7 @@
 .nk-key.nk-long span:not(.nk-sub) { font-size: 0.8em; letter-spacing: -0.02em; }
 .nk-row-fn .nk-key.nk-long span:not(.nk-sub) { font-size: 0.72em; }
 .nk-sub { font-size: 0.75em; font-weight: 400; color: #8d9196; margin-top: 0.15em; }
+@container (max-width: 480px) { .nk-sub { display: none; } }
 .nk-shift { font-size: 0.85em; color: #9da1a6; }
 .nk-mod.nk-latched { color: var(--accent, #6fb3ff); box-shadow: inset 0 0 0 1px var(--accent, #6fb3ff),
   0 0.15em 0 #0c0d0e, 0 0.2em 0.3em rgba(0,0,0,0.45); }

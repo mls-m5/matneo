@@ -515,6 +515,8 @@ private:
 #endif
         if (!sliced) {
             _session.run(seconds);
+            // A print job is saved once the printer has had no data for 2 s.
+            if (_session.printer()) pollPrinter(seconds);
             return;
         }
         // Small slices: bytes from another matneo arrive spread out at their
