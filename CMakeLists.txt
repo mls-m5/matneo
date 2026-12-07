@@ -305,15 +305,32 @@ if(NOT EMSCRIPTEN)
     endif()
 endif()
 
-# SmartApplets built with the m68k gcc (docs/applet-sdk.md).
+# SmartApplets built with the m68k gcc (docs/applet-sdk.md). The cross gcc is
+# a host tool, so they are built in the web build too.
+include(sdk/neo-applet.cmake)
+matneo_add_applet(hello examples/hello/hello.c)
+matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
+    applets/editor/keyboard_layout.c)
+matneo_add_applet(irterm applets/irterm/irterm.c applets/irterm/received_text.c applets/irterm/ir_remote.c
+    applets/editor/keyboard_layout.c)
+matneo_add_applet(bounce examples/bounce/bounce.c)
+if(EMSCRIPTEN AND MATNEO_APPLET_SDK)
+    # The site offers our own applets: site/applets/*.os3kapp and applets.json
+    # (name, ID, version, description from each image's header).
+    set(site_applets editor irterm hello bounce)
+    set(site_applet_files)
+    foreach(name IN LISTS site_applets)
+        list(APPEND site_applet_files "${CMAKE_CURRENT_BINARY_DIR}/${name}.os3kapp")
+    endforeach()
+    add_custom_command(OUTPUT "${site_dir}/applets/applets.json"
+        COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tools/applet_index.py"
+            --out "${site_dir}/applets" ${site_applet_files}
+        DEPENDS ${site_applet_files} "${CMAKE_CURRENT_SOURCE_DIR}/tools/applet_index.py"
+        COMMENT "Copying the applets to site/applets"
+        VERBATIM)
+    add_custom_target(site_applets ALL DEPENDS "${site_dir}/applets/applets.json")
+endif()
 if(NOT EMSCRIPTEN)
-    include(sdk/neo-applet.cmake)
-    matneo_add_applet(hello examples/hello/hello.c)
-    matneo_add_applet(editor applets/editor/editor_applet.c applets/editor/editor_core.c
-        applets/editor/keyboard_layout.c)
-    matneo_add_applet(irterm applets/irterm/irterm.c applets/irterm/received_text.c applets/irterm/ir_remote.c
-        applets/editor/keyboard_layout.c)
-    matneo_add_applet(bounce examples/bounce/bounce.c)
     matneo_add_applet(sdk_check test/applets/sdk_check.c)
     matneo_add_applet(editor_bench test/applets/editor_bench.c applets/editor/editor_core.c)
     if(MATNEO_APPLET_SDK AND BUILD_TESTING)
